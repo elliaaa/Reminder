@@ -176,3 +176,22 @@ h1{font-size:24px;letter-spacing:-.8px;color:#252744}
 .schedule-delete-button:hover{background:#fff1f1;border-color:#f5d9dc;color:#c35d68}
 .student-table td:last-child:has(.schedule-row-actions){min-width:142px}
 @media(max-width:700px){.schedule-row-actions{gap:5px}.schedule-action-button{min-width:54px;height:30px;padding:0 8px}}
+
+
+/* Reminders live with their parent schedule */
+.schedule-reminder-inline{display:flex;flex-direction:column;align-items:flex-start;gap:7px;margin-top:10px;padding-top:9px;border-top:1px solid #f0f0f6}
+.schedule-reminder-list{display:flex;flex-direction:column;gap:6px;width:100%}
+.schedule-reminder-item{display:flex;align-items:center;gap:7px;flex-wrap:wrap;min-height:20px;color:#737990;font-size:10px}
+.reminder-status-dot{width:6px;height:6px;border-radius:50%;background:#a5a8b8;flex:none}
+.reminder-status-dot.pending{background:#28a17d}.reminder-status-dot.sent{background:#4f83c8}.reminder-status-dot.failed{background:#d36d76}.reminder-status-dot.cancelled{background:#b6b8c3}
+.schedule-reminder-timing{font-weight:700;color:#5c55ad}
+.schedule-reminder-date{color:#9297aa}
+.schedule-reminder-status{padding:2px 6px;border-radius:999px;background:#f2f3f7;color:#858ba2;font-size:9px}
+.schedule-reminder-status.pending{background:#eaf8f2;color:#268363}
+.schedule-reminder-status.failed{background:#fff0f0;color:#b44c59}
+.reminder-cancel-inline{border:0;background:transparent;color:#b46b73;font-size:9px;cursor:pointer;padding:2px 3px}
+.reminder-cancel-inline:hover{text-decoration:underline}
+.schedule-no-reminder{font-size:10px;color:#a0a4b3}
+.reminder-inline-add{border:1px solid #e8e5ff;border-radius:6px;background:#f5f3ff;color:#6558d3;padding:5px 8px;font-size:9px;font-weight:700;cursor:pointer;transition:background .15s,border-color .15s}
+.reminder-inline-add:hover{background:#ece9ff;border-color:#d8d1ff}
+@media(max-width:700px){.schedule-reminder-item{gap:5px}.schedule-reminder-date{font-size:9px}}
