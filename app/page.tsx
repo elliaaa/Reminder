@@ -151,6 +151,26 @@ export default function Home() {
     setSaving(false);
   };
 
+  const deleteTrack = async (track: Track) => {
+    const trackStudents = students.filter((student) => student.track_id === track.id).length;
+    const trackSchedules = schedules.filter((schedule) => schedule.track_id === track.id).length;
+    if (trackStudents || trackSchedules) {
+      setError(`이 트랙에는 교육생 ${trackStudents}명, 일정 ${trackSchedules}개가 연결되어 있어 바로 삭제할 수 없어. 연결된 데이터를 먼저 정리해 줘.`);
+      return;
+    }
+    if (!window.confirm(`'${track.name} ${track.cohort}' 트랙을 삭제할까? 삭제한 트랙은 복구할 수 없어.`)) return;
+    setSaving(true); setError(''); setNotice('');
+    const { error: deleteError } = await supabase.from('tracks').delete().eq('id', track.id);
+    if (deleteError) setError('트랙 삭제 실패: ' + deleteError.message);
+    else {
+      const remaining = tracks.filter((item) => item.id !== track.id);
+      setTracks(remaining);
+      setSelectedTrack(remaining[0]?.id || '');
+      setNotice('트랙을 삭제했어.');
+    }
+    setSaving(false);
+  };
+
   const createStudents = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!selectedTrack) { setError('교육생을 등록할 트랙을 먼저 선택해 주세요.'); return; }
@@ -326,7 +346,7 @@ export default function Home() {
       <section className="main-area">
         <header className="topbar"><div className="breadcrumb">Reminder <span>/</span> {pageTitles[active]}</div><div className="top-actions"><span className="connection-dot" /> Supabase 연결됨</div></header>
         <div className="content">
-          <div className="page-heading"><div><p className="eyebrow">OPERATIONS OVERVIEW</p><h1>{pageTitles[active]}</h1><p className="subheading">트랙 운영 일정과 리마인더를 한곳에서 관리하세요.</p></div>{active === 'tracks' && <div className="heading-actions"><button className="outline-button" onClick={() => { setStudentAnnouncementChannel(tracks.find((track) => track.id === selectedTrack)?.announcement_channel_id || ''); setMappingResult(null); setShowStudentForm(true); }} disabled={!tracks.length}>＋ 교육생 등록</button><button className="primary-button" onClick={() => setShowTrackForm(true)}>＋ 트랙 등록</button></div>}</div>
+          <div className="page-heading"><div><p className="eyebrow">OPERATIONS OVERVIEW</p><h1>{pageTitles[active]}</h1><p className="subheading">트랙 운영 일정과 리마인더를 한곳에서 관리하세요.</p></div>{active === 'tracks' && <div className="heading-actions"><button className="primary-button" onClick={() => { setEditingTrackId(null); setTrackName(''); setCohort(''); setTrackStartDate(''); setTrackEndDate(''); setTrackWorkspaceId(''); setTrackAnnouncementChannel(''); setTrackOperationsChannel(''); setShowTrackForm(true); }}>＋ 트랙 등록</button></div>}</div>
 
           {error && <div className="feedback error-feedback">{error}</div>}
           {notice && <div className="feedback success-feedback">{notice}</div>}
@@ -355,7 +375,7 @@ export default function Home() {
               <div className="panel-heading"><div><h2>트랙 및 교육생</h2><p>트랙을 선택해 소속 교육생을 관리할 수 있어요.</p></div><span className="count-label">{tracks.length}개 트랙 · {students.length}명</span></div>
               {!tracks.length ? <div className="empty-state"><div className="empty-icon">♙</div><strong>등록된 트랙이 없습니다</strong><p>먼저 트랙명과 기수를 등록해 주세요.</p><button className="primary-button" onClick={() => setShowTrackForm(true)}>첫 트랙 등록하기</button></div> : <>
                 <div className="track-toolbar"><div className="track-tabs">{tracks.map((track) => <button key={track.id} className={selectedTrack === track.id ? 'track-tab selected' : 'track-tab'} onClick={() => { setSelectedTrack(track.id); setSearch(''); }}>{track.name}<span>{track.cohort}</span></button>)}</div><div className="track-search"><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="교육생 검색" /></div></div>
-                {selectedTrackInfo && <div className="track-summary"><div><strong>{selectedTrackInfo.name}</strong><span>{selectedTrackInfo.cohort}</span></div><div className="track-summary-actions"><button className="outline-button" onClick={() => void runSlackMapping()} disabled={mappingBusy || !selectedTrackInfo.announcement_channel_id}>{mappingBusy ? '매핑 중...' : 'Slack 자동 매핑 시작'}</button><button className="outline-button" onClick={() => { setEditingTrackId(selectedTrackInfo.id); setTrackName(selectedTrackInfo.name); setCohort(selectedTrackInfo.cohort); setTrackStartDate(selectedTrackInfo.start_date || ''); setTrackEndDate(selectedTrackInfo.end_date || ''); setTrackWorkspaceId(selectedTrackInfo.slack_workspace_id || ''); setTrackAnnouncementChannel(selectedTrackInfo.announcement_channel_id || ''); setTrackOperationsChannel(selectedTrackInfo.operations_channel_id || ''); setShowTrackForm(true); }}>수정</button></div><small>활성 {students.filter((student) => student.track_id === selectedTrack && student.is_active).length}명 / 전체 {students.filter((student) => student.track_id === selectedTrack).length}명</small></div>}
+                {selectedTrackInfo && <div className="track-summary"><div><strong>{selectedTrackInfo.name}</strong><span>{selectedTrackInfo.cohort}</span></div><div className="track-summary-actions"><button className="primary-button" onClick={() => { setStudentAnnouncementChannel(selectedTrackInfo.announcement_channel_id || ''); setStudentNames(''); setMappingResult(null); setShowStudentForm(true); }}>＋ 교육생 등록</button><button className="outline-button" onClick={() => { setEditingTrackId(selectedTrackInfo.id); setTrackName(selectedTrackInfo.name); setCohort(selectedTrackInfo.cohort); setTrackStartDate(selectedTrackInfo.start_date || ''); setTrackEndDate(selectedTrackInfo.end_date || ''); setTrackWorkspaceId(selectedTrackInfo.slack_workspace_id || ''); setTrackAnnouncementChannel(selectedTrackInfo.announcement_channel_id || ''); setTrackOperationsChannel(selectedTrackInfo.operations_channel_id || ''); setShowTrackForm(true); }}>수정</button><button className="outline-button danger-text" onClick={() => void deleteTrack(selectedTrackInfo)}>삭제</button></div><small>활성 {students.filter((student) => student.track_id === selectedTrack && student.is_active).length}명 / 전체 {students.filter((student) => student.track_id === selectedTrack).length}명</small></div>}
                 {filteredStudents.length ? <div className="student-table-wrap"><table className="student-table"><thead><tr><th>이름</th><th>Slack ID</th><th>활성</th></tr></thead><tbody>{filteredStudents.map((student) => <tr key={student.id}><td><strong>{student.name}</strong></td><td><code>{student.slack_user_id || '—'}</code></td><td><button className={student.is_active ? 'toggle-pill on' : 'toggle-pill'} onClick={() => void toggleStudent(student)}>{student.is_active ? 'ON' : 'OFF'}</button></td></tr>)}</tbody></table></div> : <div className="table-empty">등록된 교육생이 없어요. 이름을 붙여 넣어 한 번에 등록해 보세요.<div className="empty-action"><button className="outline-button" onClick={() => { setStudentAnnouncementChannel(tracks.find((track) => track.id === selectedTrack)?.announcement_channel_id || ''); setMappingResult(null); setShowStudentForm(true); }}>교육생 등록하기</button></div></div>}
               </>}
             </section>}
