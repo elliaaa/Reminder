@@ -64,9 +64,9 @@ export default function SlackSettingsPage() {
     if (!trackId) { setError('먼저 트랙을 등록해 주세요.'); return; }
     setBusy(true); setError(''); setMessage('');
     try {
-      const response = await fetch('/api/slack/test', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ track_id: trackId }) });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || 'Slack 연결 실패');
+      const { data: result, error: invokeError } = await supabase.functions.invoke('sync-slack-members', { body: { track_id: trackId } });
+      if (invokeError) throw new Error(invokeError.message || 'Slack 연결 실패');
+      if (result?.error) throw new Error(result.error);
       setMessage(result.message);
     } catch (e) { setError(e instanceof Error ? e.message : 'Slack 연결 실패'); }
     setBusy(false);
@@ -89,7 +89,7 @@ export default function SlackSettingsPage() {
       {workspaces.length ? workspaces.map(w => <div className="simple-list-row" key={w.id}><strong>{w.name}</strong><span>{w.bot_token_env_key}</span></div>) : <div className="table-empty">등록된 워크스페이스가 없습니다.</div>}
     </section>
     <section className="panel settings-card"><div className="panel-heading"><div><h2>Vercel에 봇 토큰 등록</h2></div></div>
-      <div className="settings-note"><p>Vercel → Reminder 프로젝트 → Settings → Environment Variables에서 위 변수 이름과 Slack의 Bot User OAuth Token (xoxb-...)을 등록하고 Production 환경을 선택해 주세요. 저장 후 재배포해야 합니다.</p><p>Slack 앱에 필요한 Bot Token Scopes: <code>users:read</code>, <code>users:read.email</code>. 봇을 공지 채널과 운영 채널에 초대해 주세요.</p><p>토큰 값은 이 페이지나 채팅에 붙여 넣지 마세요.</p></div>
+      <div className="settings-note"><p>Supabase → Project Settings → Edge Functions → Secrets에서 위 변수 이름과 Slack의 Bot User OAuth Token (xoxb-...)을 등록해 주세요. 저장하면 Edge Function에서 바로 사용할 수 있어요.</p><p>Slack 앱에 필요한 Bot Token Scopes: <code>users:read</code>, <code>users:read.email</code>, <code>chat:write</code>, <code>im:write</code>. 봇을 공지 채널과 운영 채널에 초대해 주세요.</p><p>토큰 값은 이 페이지나 채팅에 붙여 넣지 마세요. 같은 토큰 환경변수 이름을 Vercel이 아니라 Supabase Edge Function Secrets에 등록하면 돼요.</p></div>
     </section>
     <section className="panel settings-card"><div className="panel-heading"><div><h2>교육생 Slack 계정 매칭</h2><p>이메일 우선, 없으면 정확한 이름으로 자동 매칭합니다.</p></div></div>
       <div className="data-form settings-form"><label>대상 트랙<select value={trackId} onChange={e => setTrackId(e.target.value)}>{tracks.map(t => <option key={t.id} value={t.id}>{t.name} · {t.cohort}</option>)}</select></label><button className="primary-button full" onClick={() => void sync()} disabled={busy || !workspaces.length || !tracks.length}>{busy ? 'Slack 연결 확인 중...' : 'Slack 연결 테스트 및 멤버 매칭'}</button><p className="form-help">이메일 또는 이름이 중복되는 구성원은 자동 연결하지 않습니다. Slack에서 이메일 조회를 허용하려면 users:read.email 권한이 필요합니다.</p></div>
