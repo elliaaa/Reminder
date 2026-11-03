@@ -162,3 +162,17 @@ h1{font-size:24px;letter-spacing:-.8px;color:#252744}
 .track-card-grid>.empty-state{grid-column:1/-1}
 @media(max-width:1000px){.track-card-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:600px){.track-card-grid{grid-template-columns:1fr;gap:10px}.track-card{padding:16px}.sidebar-track{padding:8px 5px;margin:0 1px 12px}.sidebar-track strong{font-size:10px}.track-switch{margin-left:0;width:100%;padding:0;justify-content:center;font-size:0}.track-switch .nav-icon{font-size:16px}}
+
+
+/* Schedule row actions: quiet, consistent, and easy to scan */
+.schedule-row-actions{display:flex;align-items:center;justify-content:flex-end;gap:7px;white-space:nowrap}
+.schedule-action-button{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-width:58px;height:31px;padding:0 10px;border:1px solid transparent;border-radius:8px;font:600 10px/1 inherit;letter-spacing:-.1px;cursor:pointer;transition:background .16s,border-color .16s,color .16s,transform .16s}
+.schedule-action-button svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.45;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.schedule-action-button:hover{transform:translateY(-1px)}
+.schedule-action-button:focus-visible{outline:3px solid #8b80e255;outline-offset:2px}
+.schedule-edit-button{background:#f1efff;border-color:#e8e4ff;color:#6558d3}
+.schedule-edit-button:hover{background:#e8e4ff;border-color:#d8d1ff;color:#5145bd}
+.schedule-delete-button{background:#fff;border-color:#e9eaf2;color:#9297aa}
+.schedule-delete-button:hover{background:#fff1f1;border-color:#f5d9dc;color:#c35d68}
+.student-table td:last-child:has(.schedule-row-actions){min-width:142px}
+@media(max-width:700px){.schedule-row-actions{gap:5px}.schedule-action-button{min-width:54px;height:30px;padding:0 8px}}
