@@ -153,10 +153,16 @@ export default function Home() {
   };
 
   const deleteTrack = async (track: Track) => {
-    const trackStudents = students.filter((student) => student.track_id === track.id).length;
-    const trackSchedules = schedules.filter((schedule) => schedule.track_id === track.id).length;
-    if (trackStudents || trackSchedules) {
-      setError(`이 트랙에는 교육생 ${trackStudents}명, 일정 ${trackSchedules}개가 연결되어 있어 바로 삭제할 수 없어. 연결된 데이터를 먼저 정리해 줘.`);
+    const [{ count: trackStudents, error: studentCountError }, { count: trackSchedules, error: scheduleCountError }] = await Promise.all([
+      supabase.from('students').select('id', { count: 'exact', head: true }).eq('track_id', track.id),
+      supabase.from('schedules').select('id', { count: 'exact', head: true }).eq('track_id', track.id),
+    ]);
+    if (studentCountError || scheduleCountError) {
+      setError('트랙에 연결된 데이터를 확인하지 못했어. 잠시 후 다시 시도해 줘.');
+      return;
+    }
+    if ((trackStudents ?? 0) || (trackSchedules ?? 0)) {
+      setError(`이 트랙에는 교육생 ${trackStudents ?? 0}명, 일정 ${trackSchedules ?? 0}개가 연결되어 있어 바로 삭제할 수 없어. 연결된 데이터를 먼저 정리해 줘.`);
       return;
     }
     if (!window.confirm(`'${track.name} ${track.cohort}' 트랙을 삭제할까? 삭제한 트랙은 복구할 수 없어.`)) return;
