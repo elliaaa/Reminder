@@ -76,6 +76,7 @@ export default function Home() {
   const [cohort, setCohort] = useState('');
   const [selectedTrack, setSelectedTrack] = useState('');
   const [studentNames, setStudentNames] = useState('');
+  const [studentAnnouncementChannel, setStudentAnnouncementChannel] = useState('');
   const [mappingBusy, setMappingBusy] = useState(false);
   const [mappingResult, setMappingResult] = useState<any>(null);
   const [studentEmailDrafts, setStudentEmailDrafts] = useState<Record<string,string>>({});
@@ -162,12 +163,27 @@ export default function Home() {
       setNotice('입력한 이름은 이미 해당 트랙에 등록되어 있어.');
       setSaving(false); return;
     }
-    const { data, error: insertError } = await supabase.from('students').insert(newNames.map((name) => ({ track_id: selectedTrack, name }))).select('id,track_id,name,email,slack_user_id,slack_mapping_status,slack_display_name,slack_mapping_error,is_active');
+    const mappingByName = new Map<string, any>((mappingResult?.results ?? []).map((item: any) => [item.name, item]));
+    const payload = newNames.map((name) => {
+      const mapped = mappingByName.get(name);
+      return {
+        track_id: selectedTrack,
+        name,
+        slack_user_id: mapped?.status === 'matched' ? mapped.slack_user_id : null,
+        slack_mapping_status: mapped?.status ?? 'unmapped',
+        slack_display_name: mapped?.slack_display_name ?? null,
+        slack_mapping_error: mapped?.status === 'unmatched' ? '공지 채널에서 정확히 일치하는 Slack 표시명을 찾지 못했습니다.' : mapped?.status === 'ambiguous' ? '동일한 표시명의 Slack 멤버가 여러 명입니다.' : null,
+      };
+    });
+    const { error: channelError } = await supabase.from('tracks').update({ announcement_channel_id: studentAnnouncementChannel.trim() || null }).eq('id', selectedTrack);
+    if (channelError) { setError('공지 채널 ID 저장 실패: ' + channelError.message); setSaving(false); return; }
+    const { data, error: insertError } = await supabase.from('students').insert(payload).select('id,track_id,name,email,slack_user_id,slack_mapping_status,slack_display_name,slack_mapping_error,is_active');
     if (insertError) setError('교육생 등록 실패: ' + insertError.message);
     else {
       setStudents((current) => [...current, ...((data ?? []) as Student[])]);
-      setStudentNames(''); setShowStudentForm(false);
-      setNotice(`${data?.length ?? 0}명의 교육생을 등록했어.`);
+      setStudentNames(''); setStudentAnnouncementChannel(''); setMappingResult(null); setShowStudentForm(false);
+      setNotice(`${data?.length ?? 0}명의 교육생을 등록했어. Slack ID가 연결된 교육생은 개별 DM 발송 대상에 포함할 수 있어.`);
+      await loadData();
     }
     setSaving(false);
   };
@@ -265,11 +281,14 @@ export default function Home() {
   };
 
   const runSlackMapping = async () => {
-    if (!selectedTrackInfo?.announcement_channel_id) { setError('먼저 트랙 수정에서 Slack 공지 채널 ID를 입력해 주세요.'); return; }
+    const names = [...new Set(studentNames.split(/\r?\n/).map((name) => name.trim()).filter(Boolean))];
+    if (!selectedTrack) { setError('등록할 트랙을 선택해 주세요.'); return; }
+    if (!studentAnnouncementChannel.trim()) { setError('Slack 공지 채널 ID를 입력해 주세요.'); return; }
+    if (!names.length) { setError('먼저 교육생 이름을 한 줄에 한 명씩 입력해 주세요.'); return; }
     setMappingBusy(true); setError(''); setNotice(''); setMappingResult(null);
-    const { data, error: e } = await supabase.functions.invoke('sync-slack-members', { body: { track_id: selectedTrack } });
+    const { data, error: e } = await supabase.functions.invoke('sync-slack-members', { body: { track_id: selectedTrack, announcement_channel_id: studentAnnouncementChannel.trim(), student_names: names } });
     if (e || data?.error) setError(data?.error || e?.message || 'Slack 자동 매핑에 실패했어.');
-    else { setMappingResult(data); setNotice(data.message); await loadData(); }
+    else { setMappingResult(data); setNotice(data.message); }
     setMappingBusy(false);
   };
 
@@ -280,7 +299,7 @@ export default function Home() {
   };
 
   const activeStudents = students.filter((student) => student.is_active);
-  const filteredStudents = students.filter((student) => student.track_id === selectedTrack && (student.name.includes(search) || (student.email ?? '').includes(search)));
+  const filteredStudents = students.filter((student) => student.track_id === selectedTrack && student.name.includes(search));
   const selectedTrackInfo = tracks.find((track) => track.id === selectedTrack);
   const todayKey = new Date().toLocaleDateString('en-CA');
   const todaySchedules = schedules.filter((item) => item.starts_at && new Date(item.starts_at).toLocaleDateString('en-CA') === todayKey);
@@ -337,7 +356,7 @@ export default function Home() {
               {!tracks.length ? <div className="empty-state"><div className="empty-icon">♙</div><strong>등록된 트랙이 없습니다</strong><p>먼저 트랙명과 기수를 등록해 주세요.</p><button className="primary-button" onClick={() => setShowTrackForm(true)}>첫 트랙 등록하기</button></div> : <>
                 <div className="track-toolbar"><div className="track-tabs">{tracks.map((track) => <button key={track.id} className={selectedTrack === track.id ? 'track-tab selected' : 'track-tab'} onClick={() => { setSelectedTrack(track.id); setSearch(''); }}>{track.name}<span>{track.cohort}</span></button>)}</div><div className="track-search"><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="교육생 검색" /></div></div>
                 {selectedTrackInfo && <div className="track-summary"><div><strong>{selectedTrackInfo.name}</strong><span>{selectedTrackInfo.cohort}</span></div><div className="track-summary-actions"><button className="outline-button" onClick={() => void runSlackMapping()} disabled={mappingBusy || !selectedTrackInfo.announcement_channel_id}>{mappingBusy ? '매핑 중...' : 'Slack 자동 매핑 시작'}</button><button className="outline-button" onClick={() => { setEditingTrackId(selectedTrackInfo.id); setTrackName(selectedTrackInfo.name); setCohort(selectedTrackInfo.cohort); setTrackStartDate(selectedTrackInfo.start_date || ''); setTrackEndDate(selectedTrackInfo.end_date || ''); setTrackWorkspaceId(selectedTrackInfo.slack_workspace_id || ''); setTrackAnnouncementChannel(selectedTrackInfo.announcement_channel_id || ''); setTrackOperationsChannel(selectedTrackInfo.operations_channel_id || ''); setShowTrackForm(true); }}>수정</button></div><small>활성 {students.filter((student) => student.track_id === selectedTrack && student.is_active).length}명 / 전체 {students.filter((student) => student.track_id === selectedTrack).length}명</small></div>}
-                {mappingResult && <div className="mapping-result"><strong>{mappingResult.message}</strong><span>성공 {mappingResult.matched}명 · 중복 {mappingResult.ambiguous}명 · 미매칭 {mappingResult.unmatched}명</span></div>}{filteredStudents.length ? <div className="student-table-wrap"><table className="student-table"><thead><tr><th>이름</th><th>이메일</th><th>Slack ID</th><th>매핑 상태</th><th>활성</th><th>표시명</th></tr></thead><tbody>{filteredStudents.map((student) => <tr key={student.id}><td><strong>{student.name}</strong></td><td><div className="email-edit"><input value={studentEmailDrafts[student.id] ?? student.email ?? ''} placeholder="이메일 입력" onChange={(event) => setStudentEmailDrafts((rows) => ({ ...rows, [student.id]: event.target.value }))} /><button className="text-button" onClick={() => void saveStudentEmail(student)}>저장</button></div></td><td><code>{student.slack_user_id || '—'}</code></td><td>{student.slack_mapping_status === 'matched' ? '성공' : student.slack_mapping_status === 'ambiguous' ? '중복 확인' : student.slack_mapping_status === 'error' ? '오류' : '미매핑'}{student.slack_mapping_error && <div className="form-help">{student.slack_mapping_error}</div>}</td><td><button className={student.is_active ? 'toggle-pill on' : 'toggle-pill'} onClick={() => void toggleStudent(student)}>{student.is_active ? 'ON' : 'OFF'}</button></td><td>{student.slack_display_name || '—'}</td></tr>)}</tbody></table></div> : <div className="table-empty">등록된 교육생이 없어요. 이름을 붙여 넣어 한 번에 등록해 보세요.<div className="empty-action"><button className="outline-button" onClick={() => setShowStudentForm(true)}>교육생 등록하기</button></div></div>}
+                {filteredStudents.length ? <div className="student-table-wrap"><table className="student-table"><thead><tr><th>이름</th><th>Slack ID</th><th>활성</th></tr></thead><tbody>{filteredStudents.map((student) => <tr key={student.id}><td><strong>{student.name}</strong></td><td><code>{student.slack_user_id || '—'}</code></td><td><button className={student.is_active ? 'toggle-pill on' : 'toggle-pill'} onClick={() => void toggleStudent(student)}>{student.is_active ? 'ON' : 'OFF'}</button></td></tr>)}</tbody></table></div> : <div className="table-empty">등록된 교육생이 없어요. 이름을 붙여 넣어 한 번에 등록해 보세요.<div className="empty-action"><button className="outline-button" onClick={() => setShowStudentForm(true)}>교육생 등록하기</button></div></div>}
               </>}
             </section>}
 
@@ -369,7 +388,7 @@ export default function Home() {
 
       {showTrackForm && <div className="modal-backdrop" onClick={() => setShowTrackForm(false)}><section className="modal" onClick={(event) => event.stopPropagation()}><div className="modal-heading"><div><p className="eyebrow">TRACK SETTINGS</p><h2>{editingTrackId ? '트랙 수정' : '새 트랙 추가'}</h2></div><button className="icon-button" onClick={() => setShowTrackForm(false)} aria-label="닫기">×</button></div><form className="data-form" onSubmit={createTrack}><label>트랙명 *<input value={trackName} onChange={(event) => setTrackName(event.target.value)} placeholder="예: Unreal" required /></label><label>기수 *<input value={cohort} onChange={(event) => setCohort(event.target.value)} placeholder="예: 7" required /></label><div className="form-two-col"><label>시작일<input type="date" value={trackStartDate} onChange={(event) => setTrackStartDate(event.target.value)} /></label><label>종료일<input type="date" value={trackEndDate} min={trackStartDate || undefined} onChange={(event) => setTrackEndDate(event.target.value)} /></label></div><label>Slack 워크스페이스<select value={trackWorkspaceId} onChange={(event) => { setTrackWorkspaceId(event.target.value); const workspace = workspaces.find((item) => item.id === event.target.value); if (workspace) { setTrackAnnouncementChannel(workspace.announcement_channel_id || ''); setTrackOperationsChannel(workspace.operations_channel_id || ''); } }}><option value="">선택 안 함</option>{workspaces.map((workspace) => <option key={workspace.id} value={workspace.id}>{workspace.name}</option>)}</select><span className="form-help">{workspaces.length ? '연결할 워크스페이스를 선택해 주세요.' : '등록된 워크스페이스가 없습니다. 먼저 Slack 설정에서 워크스페이스를 추가해 주세요.'}</span></label><label>Slack 공지 채널 ID<input value={trackAnnouncementChannel} onChange={(event) => setTrackAnnouncementChannel(event.target.value)} placeholder="예: C012ABC34EF" /></label><label>운영진 채널 ID<input value={trackOperationsChannel} onChange={(event) => setTrackOperationsChannel(event.target.value)} placeholder="예: C012ABC34EF" /><span className="form-help">채널 우클릭 → 채널 세부 정보 보기 → 하단 ID 복사</span></label><div className="modal-actions"><button type="button" className="outline-button" onClick={() => { setShowTrackForm(false); setEditingTrackId(null); }}>취소</button><button className="primary-button" type="submit" disabled={saving}>{saving ? '저장 중...' : editingTrackId ? '수정 완료' : '추가'}</button></div></form></section></div>}
 
-      {showStudentForm && <div className="modal-backdrop" onClick={() => setShowStudentForm(false)}><section className="modal" onClick={(event) => event.stopPropagation()}><div className="modal-heading"><div><p className="eyebrow">ADD STUDENTS</p><h2>교육생 일괄 등록</h2></div><button className="icon-button" onClick={() => setShowStudentForm(false)} aria-label="닫기">×</button></div><form className="data-form" onSubmit={createStudents}><label>등록할 트랙<select value={selectedTrack} onChange={(event) => setSelectedTrack(event.target.value)} required>{tracks.map((track) => <option key={track.id} value={track.id}>{track.name} · {track.cohort}</option>)}</select></label><label>교육생 이름<textarea value={studentNames} onChange={(event) => setStudentNames(event.target.value)} placeholder={'김민수\n이서연\n박지훈'} rows={8} required /></label><p className="form-help">한 줄에 한 명씩 입력해 주세요. 같은 트랙에 이미 등록된 이름은 자동으로 제외해요.</p><button className="primary-button full" type="submit" disabled={saving}>{saving ? '등록 중...' : '교육생 등록'}</button></form></section></div>}
+      {showStudentForm && <div className="modal-backdrop" onClick={() => { setShowStudentForm(false); setMappingResult(null); }}><section className="modal" onClick={(event) => event.stopPropagation()}><div className="modal-heading"><div><p className="eyebrow">ADD STUDENTS</p><h2>교육생 일괄 등록</h2></div><button className="icon-button" onClick={() => { setShowStudentForm(false); setMappingResult(null); }} aria-label="닫기">×</button></div><form className="data-form" onSubmit={createStudents}><label>등록할 트랙<select value={selectedTrack} onChange={(event) => { setSelectedTrack(event.target.value); setStudentAnnouncementChannel(tracks.find((track) => track.id === event.target.value)?.announcement_channel_id || ''); setMappingResult(null); }} required>{tracks.map((track) => <option key={track.id} value={track.id}>{track.name} · {track.cohort}</option>)}</select></label><label>Slack 공지 채널 ID<input value={studentAnnouncementChannel} onChange={(event) => { setStudentAnnouncementChannel(event.target.value); setMappingResult(null); }} placeholder="예: C012ABC34EF" required /></label><label>교육생 이름<textarea value={studentNames} onChange={(event) => { setStudentNames(event.target.value); setMappingResult(null); }} placeholder={'김민수\n이서연\n박지훈'} rows={8} required /></label><p className="form-help">한 줄에 한 명씩 입력해 주세요. 자동 매핑은 입력한 채널 멤버 중 표시명이 <strong>이름(트랙 기수)</strong> 형식과 정확히 일치하는 사람만 연결해요. 이미 등록된 이름은 자동으로 제외돼요.</p><button type="button" className="outline-button full" onClick={() => void runSlackMapping()} disabled={mappingBusy || saving}>{mappingBusy ? 'Slack 멤버 확인 중...' : '자동 매핑 시작'}</button>{mappingResult && <div className="mapping-result"><strong>{mappingResult.message}</strong><span>{(mappingResult.results || []).map((item: any) => `${item.name}: ${item.status === 'matched' ? '매핑 성공' : item.status === 'ambiguous' ? '중복 표시명' : '미매핑'}`).join(' · ')}</span></div>}<button className="primary-button full" type="submit" disabled={saving}>{saving ? '등록 중...' : '교육생 등록'}</button></form></section></div>}
     </main>
   );
 }
