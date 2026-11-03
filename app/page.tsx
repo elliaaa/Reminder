@@ -9,6 +9,8 @@ type Student = { id: string; track_id: string; name: string; email: string | nul
 type Schedule = { id: string; track_id: string; title: string; description: string | null; category: 'general' | 'submission'; starts_at: string | null; deadline_at: string | null; location: string | null; created_at: string };
 type Reminder = { id: string; schedule_id: string; channel_announcement: boolean; direct_message: boolean; offset_minutes: number; message_template: string; scheduled_for: string; status: 'pending' | 'processing' | 'sent' | 'failed' | 'cancelled'; created_at: string };
 type SendLog = { id: string; reminder_id: string | null; student_id: string | null; message_type: 'channel' | 'dm' | 'operations'; destination_id: string | null; status: 'sent' | 'failed' | 'skipped'; slack_message_ts: string | null; error_message: string | null; sent_at: string };
+type FormTracking = { id: string; schedule_id: string; form_url: string; google_form_id: string | null; form_title: string | null; response_sheet_id: string | null; name_column: string | null; email_column: string | null; email_auto_collected: boolean; last_synced_at: string | null };
+type FormSubmission = { id: string; form_tracking_id: string; student_id: string | null; responder_name: string | null; responder_email: string | null; submitted_at: string | null; match_status: 'matched' | 'ambiguous' | 'unmatched' | 'excluded' };
 
 const menus: { key: MenuKey; label: string; icon: string }[] = [
   { key: 'dashboard', label: '대시보드', icon: '▦' },
