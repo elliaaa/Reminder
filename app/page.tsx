@@ -30,6 +30,16 @@ export default function Home() {
   const [schedules, setSchedules] = useState<Schedule[]>([]);
   const [reminders, setReminders] = useState<Reminder[]>([]);
   const [sendLogs, setSendLogs] = useState<SendLog[]>([]);
+  const [formTrackings, setFormTrackings] = useState<FormTracking[]>([]);
+  const [formSubmissions, setFormSubmissions] = useState<FormSubmission[]>([]);
+  const [showFormSetup, setShowFormSetup] = useState(false);
+  const [formScheduleId, setFormScheduleId] = useState('');
+  const [formUrl, setFormUrl] = useState('');
+  const [inspectedForm, setInspectedForm] = useState<{form_id:string;title:string;linked_sheet_id:string|null;questions:{id:string;title:string;type:string}[]}|null>(null);
+  const [formNameQuestion, setFormNameQuestion] = useState('');
+  const [formEmailQuestion, setFormEmailQuestion] = useState('');
+  const [formEmailAuto, setFormEmailAuto] = useState(true);
+  const [syncingFormId, setSyncingFormId] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
