@@ -91,7 +91,7 @@ export default function Home() {
   const createStudents = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!selectedTrack) { setError('교육생을 등록할 트랙을 먼저 선택해 주세요.'); return; }
-    const names = [...new Set(studentNames.split(/\\r?\\n/).map((name) => name.trim()).filter(Boolean))];
+    const names = [...new Set(studentNames.split(/\r?\n/).map((name) => name.trim()).filter(Boolean))];
     if (!names.length) return;
     setSaving(true); setError(''); setNotice('');
     const existing = new Set(students.filter((s) => s.track_id === selectedTrack).map((s) => s.name.trim().toLowerCase()));
