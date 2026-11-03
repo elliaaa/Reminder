@@ -268,7 +268,7 @@ export default function Home() {
                   <button type="button" className="outline-button" onClick={() => void inspectGoogleForm()} disabled={saving || !formUrl.trim()}>{saving ? '정보 확인 중...' : '양식 정보 불러오기'}</button>
                   {inspectedForm && <><div className="notice-box"><strong>{inspectedForm.title}</strong><p>{inspectedForm.questions.length}개 질문 확인 · {inspectedForm.linked_sheet_id ? '응답 시트 연결됨' : '응답 시트 연결 필요'}</p></div>
                     <label>이름 질문<select value={formNameQuestion} onChange={(event) => setFormNameQuestion(event.target.value)} required><option value="">이름 질문 선택</option>{inspectedForm.questions.map((q) => <option key={q.id} value={q.id}>{q.title} · {q.type}</option>)}</select></label>
-                    <div className="reminder-targets"><label><input type="checkbox" checked={formEmailAuto} onChange={(event) => setFormEmailAuto(event.target.checked)} /> Google에서 이메일 주소 자동 수집</label></div>
+                    <div className="reminder-targets"><label><input type="checkbox" checked={formEmailAuto} onChange={(event) => setFormEmailAuto(event.target.checked)} /> Google Forms에서 수집한 응답자 이메일 사용</label></div>
                     {!formEmailAuto && <label>이메일 질문 (선택)<select value={formEmailQuestion} onChange={(event) => setFormEmailQuestion(event.target.value)}><option value="">선택 안 함</option>{inspectedForm.questions.map((q) => <option key={q.id} value={q.id}>{q.title}</option>)}</select></label>}
                     <button className="primary-button full" type="submit" disabled={saving}>{saving ? '등록 중...' : 'Google Form 등록'}</button></>}
                 </form>
