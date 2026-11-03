@@ -22,11 +22,13 @@ export default function LoginPage() {
         if (error) throw error;
         window.location.href = '/';
       } else {
-        const { data, error } = await supabase.auth.signUp({ email, password });
+        const { error } = await supabase.auth.signUp({
+          email,
+          password,
+          options: { emailRedirectTo: `${window.location.origin}/auth/callback` },
+        });
         if (error) throw error;
-        setMessage(data.session
-          ? '가입이 완료됐습니다. 운영자 승인을 기다려 주세요.'
-          : '가입 확인 메일을 보냈습니다. 이메일 인증 후 로그인해 주세요.');
+        setMessage('가입 확인 메일을 보냈습니다. 이메일 인증을 완료한 뒤 로그인해 주세요. 신규 계정은 운영자 승인 후 이용할 수 있습니다.');
         setMode('login');
       }
     } catch (error) {
@@ -54,7 +56,7 @@ export default function LoginPage() {
         <button className="login-switch" onClick={() => { setMode(mode === 'login' ? 'signup' : 'login'); setMessage(''); }}>
           {mode === 'login' ? '처음 사용하시나요? 운영자 계정 신청' : '이미 계정이 있나요? 로그인'}
         </button>
-        <p className="login-footnote">신규 계정은 가입 후 운영자 승인이 필요합니다.</p>
+        <p className="login-footnote">신규 계정은 이메일 인증과 운영자 승인이 필요합니다.</p>
       </section>
     </main>
   );
