@@ -361,7 +361,7 @@ export default function Home() {
                 <div className="stat-card"><span>오늘의 일정</span><strong>{todaySchedules.length}</strong><small>오늘 예정된 일정</small></div>
                 <div className="stat-card"><span>예정된 리마인더</span><strong>{reminders.filter((item) => item.status === 'pending' && new Date(item.scheduled_for).getTime() >= Date.now()).length}</strong><small>발송 설정 대기 중</small></div>
                 <div className="stat-card"><span>활성 교육생</span><strong>{activeStudents.length}</strong><small>등록된 활성 교육생</small></div>
-                <div className="stat-card"><span>현재 트랙 수강생</span><strong>{activeStudents.length}</strong><small>선택한 트랙의 활성 수강생</small></div>
+                <div className="stat-card"><span>등록된 일정</span><strong>{schedules.length}</strong><small>선택한 트랙의 전체 일정</small></div>
               </div>
               <div className="dashboard-grid">
                 <section className="panel"><div className="panel-heading"><div><h2>오늘의 일정</h2><p>오늘 진행되는 주요 운영 일정</p></div><button className="text-button" onClick={() => setActive('schedules')}>전체 보기 →</button></div>{todaySchedules.length ? <div className="simple-list">{todaySchedules.map((item) => <div className="simple-list-row" key={item.id}><strong>{item.title}</strong><span>{formatDateTime(item.starts_at)}</span><small>{trackLabel(item.track_id)}</small></div>)}</div> : <div className="empty-state"><div className="empty-icon">▤</div><strong>오늘 등록된 일정이 없습니다</strong><p>OT, 특강, 팀 편성, 프로젝트 마일스톤 등을 등록해 보세요.</p><button className="outline-button" onClick={() => setActive('schedules')}>일정 관리로 이동</button></div>}</section>
@@ -380,7 +380,7 @@ export default function Home() {
               {tracks.length ? tracks.map((track) => <article className="track-card" key={track.id}>
                 <div className="track-card-top"><span className="track-card-mark">R</span><span className={track.is_active ? 'track-state active' : 'track-state'}>{track.is_active ? '운영 중' : '종료'}</span></div>
                 <h2>{track.name}</h2><p>{track.cohort}</p>
-                <div className="track-card-meta"><span>수강생 {students.filter((student) => student.track_id === track.id).length}명</span><span>{track.start_date || '시작일 미정'}{track.end_date ? ` — ${track.end_date}` : ''}</span></div>
+                <div className="track-card-meta"><span>트랙별 운영 공간</span><span>{track.start_date || '시작일 미정'}{track.end_date ? ` — ${track.end_date}` : ''}</span></div>
                 <div className="track-card-actions"><button className="primary-button" onClick={() => chooseTrack(track.id)}>트랙 열기 →</button><button className="outline-button" onClick={() => { setEditingTrackId(track.id); setTrackName(track.name); setCohort(track.cohort); setTrackStartDate(track.start_date || ''); setTrackEndDate(track.end_date || ''); setTrackWorkspaceId(track.slack_workspace_id || ''); setTrackAnnouncementChannel(track.announcement_channel_id || ''); setTrackOperationsChannel(track.operations_channel_id || ''); setShowTrackForm(true); }}>수정</button><button className="outline-button danger-text" onClick={() => void deleteTrack(track)}>삭제</button></div>
               </article>) : <div className="panel empty-state"><div className="empty-icon">♙</div><strong>등록된 트랙이 없습니다</strong><p>첫 트랙을 등록하면 이곳에서 운영을 시작할 수 있어요.</p></div>}
             </section>}
