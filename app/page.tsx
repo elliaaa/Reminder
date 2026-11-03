@@ -8,6 +8,7 @@ type Track = { id: string; name: string; cohort: string; is_active: boolean; cre
 type Student = { id: string; track_id: string; name: string; email: string | null; slack_user_id: string | null; is_active: boolean };
 type Schedule = { id: string; track_id: string; title: string; description: string | null; category: 'general' | 'submission'; starts_at: string | null; deadline_at: string | null; location: string | null; created_at: string };
 type Reminder = { id: string; schedule_id: string; channel_announcement: boolean; direct_message: boolean; offset_minutes: number; message_template: string; scheduled_for: string; status: 'pending' | 'processing' | 'sent' | 'failed' | 'cancelled'; created_at: string };
+type SendLog = { id: string; reminder_id: string | null; student_id: string | null; message_type: 'channel' | 'dm' | 'operations'; destination_id: string | null; status: 'sent' | 'failed' | 'skipped'; slack_message_ts: string | null; error_message: string | null; sent_at: string };
 
 const menus: { key: MenuKey; label: string; icon: string }[] = [
   { key: 'dashboard', label: '대시보드', icon: '▦' },
@@ -28,6 +29,7 @@ export default function Home() {
   const [students, setStudents] = useState<Student[]>([]);
   const [schedules, setSchedules] = useState<Schedule[]>([]);
   const [reminders, setReminders] = useState<Reminder[]>([]);
+  const [sendLogs, setSendLogs] = useState<SendLog[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -77,11 +79,12 @@ export default function Home() {
       setLoading(false);
       return;
     }
-    const [trackResult, studentResult, scheduleResult, reminderResult] = await Promise.all([
+    const [trackResult, studentResult, scheduleResult, reminderResult, logResult] = await Promise.all([
       supabase.from('tracks').select('id,name,cohort,is_active,created_at').order('created_at', { ascending: false }),
       supabase.from('students').select('id,track_id,name,email,slack_user_id,is_active').order('name'),
       supabase.from('schedules').select('id,track_id,title,description,category,starts_at,deadline_at,location,created_at').order('starts_at', { ascending: true, nullsFirst: false }),
       supabase.from('reminders').select('id,schedule_id,channel_announcement,direct_message,offset_minutes,message_template,scheduled_for,status,created_at').order('scheduled_for', { ascending: true }),
+      supabase.from('send_logs').select('id,reminder_id,student_id,message_type,destination_id,status,slack_message_ts,error_message,sent_at').order('sent_at', { ascending: false }).limit(200),
     ]);
     if (trackResult.error) setError('트랙 정보를 불러오지 못했습니다: ' + trackResult.error.message);
     else setTracks((trackResult.data ?? []) as Track[]);
@@ -91,6 +94,8 @@ export default function Home() {
     else setSchedules((scheduleResult.data ?? []) as Schedule[]);
     if (reminderResult.error) setError('리마인더 정보를 불러오지 못했습니다: ' + reminderResult.error.message);
     else setReminders((reminderResult.data ?? []) as Reminder[]);
+    if (logResult.error) setError('발송 내역을 불러오지 못했습니다: ' + logResult.error.message);
+    else setSendLogs((logResult.data ?? []) as SendLog[]);
     if (!selectedTrack && trackResult.data?.[0]) setSelectedTrack(trackResult.data[0].id);
     setLoading(false);
   }, [supabase, selectedTrack]);
@@ -187,6 +192,7 @@ export default function Home() {
   const todayKey = new Date().toLocaleDateString('en-CA');
   const todaySchedules = schedules.filter((item) => item.starts_at && new Date(item.starts_at).toLocaleDateString('en-CA') === todayKey);
   const upcomingSchedules = schedules.filter((item) => item.starts_at && new Date(item.starts_at).getTime() >= Date.now()).slice(0, 6);
+  const studentLabel = (id: string | null) => id ? students.find((item) => item.id === id)?.name ?? '알 수 없는 교육생' : '전체 대상';
   const reminderScheduleLabel = (id: string) => schedules.find((item) => item.id === id)?.title ?? '삭제된 일정';
   const offsetLabel = (minutes: number) => minutes >= 1440 ? `D-${minutes / 1440}` : minutes >= 60 ? `${minutes / 60}시간 전` : `${minutes}분 전`;
   const trackLabel = (id: string) => { const track = tracks.find((item) => item.id === id); return track ? `${track.name} · ${track.cohort}` : '알 수 없는 트랙'; };
@@ -227,6 +233,8 @@ export default function Home() {
               <section className="panel upcoming-panel"><div className="panel-heading"><div><h2>등록된 트랙</h2><p>현재 Reminder에서 관리하는 트랙</p></div><button className="text-button" onClick={() => setActive('tracks')}>트랙 관리 →</button></div>{tracks.length ? <div className="simple-list">{tracks.slice(0, 5).map((track) => <div className="simple-list-row" key={track.id}><strong>{track.name}</strong><span>{track.cohort}</span><small>{students.filter((student) => student.track_id === track.id && student.is_active).length}명</small></div>)}</div> : <div className="table-empty">아직 등록된 트랙이 없습니다.</div>}</section>
             </>}
 
+            {active === 'history' && <section className="panel tracks-panel"><div className="panel-heading"><div><h2>메시지 발송 내역</h2><p>Slack 발송 결과와 실패 사유를 확인할 수 있어요.</p></div><span className="count-label">최근 {sendLogs.length}건</span></div>{sendLogs.length ? <div className="student-table-wrap"><table className="student-table"><thead><tr><th>발송 시각</th><th>유형</th><th>대상</th><th>상태</th><th>오류 내용</th></tr></thead><tbody>{sendLogs.map((log) => <tr key={log.id}><td>{formatDateTime(log.sent_at)}</td><td>{({channel:'채널 공지',dm:'개별 DM',operations:'운영 채널'})[log.message_type]}</td><td>{studentLabel(log.student_id)}</td><td><span className={log.status === 'sent' ? 'status-active' : log.status === 'failed' ? 'status-inactive' : 'muted-label'}>{({sent:'성공',failed:'실패',skipped:'건너뜀'})[log.status]}</span></td><td>{log.error_message || '—'}</td></tr>)}</tbody></table></div> : <div className="empty-state"><div className="empty-icon">↗</div><strong>아직 발송 내역이 없습니다</strong><p>Slack 발송 기능을 연결하면 성공·실패 내역이 이곳에 쌓여요.</p></div>}</section>}
+
             {active === 'reminders' && <section className="panel tracks-panel"><div className="panel-heading"><div><h2>리마인더 설정</h2><p>일정 시작 또는 제출 마감 시점에 맞춰 알림 시점을 저장해요.</p></div><button className="primary-button" onClick={() => { setReminderSchedule(schedules[0]?.id ?? ''); setShowReminderForm(true); }} disabled={!schedules.length}>＋ 리마인더 추가</button></div>{reminders.length ? <div className="student-table-wrap"><table className="student-table"><thead><tr><th>연결 일정</th><th>발송 시점</th><th>발송 예정</th><th>전달 방식</th><th>상태</th><th></th></tr></thead><tbody>{reminders.map((item) => <tr key={item.id}><td><strong>{reminderScheduleLabel(item.schedule_id)}</strong></td><td>{offsetLabel(item.offset_minutes)}</td><td>{formatDateTime(item.scheduled_for)}</td><td>{[item.channel_announcement ? '채널 공지' : '', item.direct_message ? '개별 DM' : ''].filter(Boolean).join(' · ') || '미설정'}</td><td><span className={item.status === 'pending' ? 'status-active' : 'muted-label'}>{({pending:'발송 대기',processing:'처리 중',sent:'발송 완료',failed:'실패',cancelled:'취소'})[item.status]}</span></td><td>{item.status === 'pending' && <button className="text-button danger-text" onClick={() => void cancelReminder(item)}>취소</button>}</td></tr>)}</tbody></table></div> : <div className="empty-state"><div className="empty-icon">◷</div><strong>등록된 리마인더가 없습니다</strong><p>일정에 D-2, D-1, 당일, 3시간 전, 1시간 전 알림을 설정할 수 있어요.</p>{!schedules.length ? <p>먼저 일정 관리에서 일정을 등록해 주세요.</p> : <button className="primary-button" onClick={() => { setReminderSchedule(schedules[0].id); setShowReminderForm(true); }}>첫 리마인더 설정하기</button>}</div>}</section>}
 
             {active === 'schedules' && <section className="panel tracks-panel"><div className="panel-heading"><div><h2>전체 일정</h2><p>트랙별 주요 운영 일정을 등록하고 관리해요.</p></div><button className="primary-button" onClick={() => { setScheduleTrack(selectedTrack || tracks[0]?.id || ''); setShowScheduleForm(true); }} disabled={!tracks.length}>＋ 일정 등록</button></div>{schedules.length ? <div className="student-table-wrap"><table className="student-table"><thead><tr><th>일정</th><th>트랙</th><th>구분</th><th>시작</th><th>마감</th><th>장소</th><th></th></tr></thead><tbody>{schedules.map((item) => <tr key={item.id}><td><strong>{item.title}</strong>{item.description && <div className="schedule-description">{item.description}</div>}</td><td>{trackLabel(item.track_id)}</td><td>{item.category === 'submission' ? '제출/설문' : '일반 일정'}</td><td>{formatDateTime(item.starts_at)}</td><td>{formatDateTime(item.deadline_at)}</td><td>{item.location || '—'}</td><td><button className="text-button danger-text" onClick={() => void deleteSchedule(item)}>삭제</button></td></tr>)}</tbody></table></div> : <div className="empty-state"><div className="empty-icon">▤</div><strong>등록된 일정이 없습니다</strong><p>OT, 특강, 팀 편성, 프로젝트 마일스톤 등을 등록해 보세요.</p>{!tracks.length ? <p>일정을 등록하려면 먼저 트랙을 만들어야 해요.</p> : <button className="primary-button" onClick={() => { setScheduleTrack(tracks[0].id); setShowScheduleForm(true); }}>첫 일정 등록하기</button>}</div>}</section>}
@@ -240,7 +248,7 @@ export default function Home() {
               </>}
             </section>}
 
-            {active !== 'dashboard' && active !== 'tracks' && active !== 'schedules' && active !== 'reminders' && <section className="panel section-empty"><div className="empty-state"><div className="empty-icon">{menus.find((m) => m.key === active)?.icon ?? '⚙'}</div><strong>{active === 'settings' ? '연동 및 계정 설정' : `${pageTitles[active]} 준비 중`}</strong><p>{active === 'settings' ? 'Slack, Google 계정과 운영자 권한을 설정할 수 있도록 준비하고 있습니다.' : '이 화면은 다음 단계에서 실제 데이터베이스와 연결할 예정입니다.'}</p></div></section>}
+            {active !== 'dashboard' && active !== 'tracks' && active !== 'schedules' && active !== 'reminders' && active !== 'history' && <section className="panel section-empty"><div className="empty-state"><div className="empty-icon">{menus.find((m) => m.key === active)?.icon ?? '⚙'}</div><strong>{active === 'settings' ? '연동 및 계정 설정' : `${pageTitles[active]} 준비 중`}</strong><p>{active === 'settings' ? 'Slack, Google 계정과 운영자 권한을 설정할 수 있도록 준비하고 있습니다.' : '이 화면은 다음 단계에서 실제 데이터베이스와 연결할 예정입니다.'}</p></div></section>}
           </>}
         </div>
       </section>
