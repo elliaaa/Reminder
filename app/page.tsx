@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
 
-type MenuKey = 'dashboard' | 'schedules' | 'reminders' | 'forms' | 'tracks' | 'history' | 'settings';
+type MenuKey = 'dashboard' | 'schedules' | 'reminders' | 'forms' | 'students' | 'tracks' | 'history' | 'settings';
 type Track = { id: string; name: string; cohort: string; start_date: string | null; end_date: string | null; announcement_channel_id: string | null; operations_channel_id: string | null; slack_workspace_id: string | null; is_active: boolean; created_at: string };
 type SlackWorkspace = { id: string; name: string; announcement_channel_id: string | null; operations_channel_id: string | null };
 type Student = { id: string; track_id: string; name: string; email: string | null; slack_user_id: string | null; slack_mapping_status: 'unmapped' | 'matched' | 'ambiguous' | 'unmatched' | 'error'; slack_display_name: string | null; slack_mapping_error: string | null; is_active: boolean };
@@ -18,16 +18,16 @@ const menus: { key: MenuKey; label: string; icon: string }[] = [
   { key: 'schedules', label: '일정 관리', icon: '▤' },
   { key: 'reminders', label: '리마인더', icon: '◷' },
   { key: 'forms', label: 'Google Form 추적', icon: '☷' },
-  { key: 'tracks', label: '트랙 관리', icon: '♙' },
+  { key: 'students', label: '수강생 관리', icon: '♙' },
   { key: 'history', label: '발송 내역', icon: '↗' },
 ];
 const pageTitles: Record<MenuKey, string> = {
-  dashboard: '대시보드', schedules: '일정 관리', reminders: '리마인더', forms: 'Google Form 추적', tracks: '트랙 관리', history: '발송 내역', settings: '설정',
+  dashboard: '대시보드', schedules: '일정 관리', reminders: '리마인더', forms: 'Google Form 추적', students: '수강생 관리', tracks: '트랙 선택', history: '발송 내역', settings: '설정',
 };
 
 export default function Home() {
   const supabase = useMemo(() => createClient(), []);
-  const [active, setActive] = useState<MenuKey>('dashboard');
+  const [active, setActive] = useState<MenuKey>('tracks');
   const [tracks, setTracks] = useState<Track[]>([]);
   const [workspaces, setWorkspaces] = useState<SlackWorkspace[]>([]);
   const [editingTrackId, setEditingTrackId] = useState<string | null>(null);
@@ -103,32 +103,33 @@ export default function Home() {
       setLoading(false);
       return;
     }
-    const [trackResult, studentResult, scheduleResult, reminderResult, logResult, formResult, submissionResult, workspaceResult] = await Promise.all([
-      supabase.from('tracks').select('id,name,cohort,start_date,end_date,announcement_channel_id,operations_channel_id,slack_workspace_id,is_active,created_at').order('created_at', { ascending: false }),
-      supabase.from('students').select('id,track_id,name,email,slack_user_id,slack_mapping_status,slack_display_name,slack_mapping_error,is_active').order('name'),
-      supabase.from('schedules').select('id,track_id,title,description,category,starts_at,deadline_at,location,created_at').order('starts_at', { ascending: true, nullsFirst: false }),
-      supabase.from('reminders').select('id,schedule_id,channel_announcement,direct_message,offset_minutes,message_template,scheduled_for,status,created_at').order('scheduled_for', { ascending: true }),
-      supabase.from('send_logs').select('id,reminder_id,student_id,message_type,destination_id,status,slack_message_ts,error_message,sent_at').order('sent_at', { ascending: false }).limit(200),
-      supabase.from('form_trackings').select('id,schedule_id,form_url,google_form_id,form_title,response_sheet_id,name_column,email_column,email_auto_collected,last_synced_at').order('created_at', { ascending: false }),
-      supabase.from('form_submissions').select('id,form_tracking_id,student_id,responder_name,responder_email,submitted_at,match_status').order('submitted_at', { ascending: false }).limit(5000),
-      supabase.from('slack_workspaces').select('id,name,announcement_channel_id,operations_channel_id').order('created_at', { ascending: false }),
+    const { data: trackRows, error: trackError } = await supabase.from('tracks').select('id,name,cohort,start_date,end_date,announcement_channel_id,operations_channel_id,slack_workspace_id,is_active,created_at').order('created_at', { ascending: false });
+    if (trackError) { setError('트랙 정보를 불러오지 못했습니다: ' + trackError.message); setLoading(false); return; }
+    const trackList = (trackRows ?? []) as Track[];
+    setTracks(trackList);
+    const { data: workspaceRows } = await supabase.from('slack_workspaces').select('id,name,announcement_channel_id,operations_channel_id').order('created_at', { ascending: false });
+    setWorkspaces((workspaceRows ?? []) as SlackWorkspace[]);
+    if (!selectedTrack || !trackList.some((track) => track.id === selectedTrack)) {
+      setStudents([]); setSchedules([]); setReminders([]); setSendLogs([]); setFormTrackings([]); setFormSubmissions([]);
+      setLoading(false); return;
+    }
+    const [studentResult, scheduleResult] = await Promise.all([
+      supabase.from('students').select('id,track_id,name,email,slack_user_id,slack_mapping_status,slack_display_name,slack_mapping_error,is_active').eq('track_id', selectedTrack).order('name'),
+      supabase.from('schedules').select('id,track_id,title,description,category,starts_at,deadline_at,location,created_at').eq('track_id', selectedTrack).order('starts_at', { ascending: true, nullsFirst: false }),
     ]);
-    if (trackResult.error) setError('트랙 정보를 불러오지 못했습니다: ' + trackResult.error.message);
-    else setTracks((trackResult.data ?? []) as Track[]);
-    if (!workspaceResult.error) setWorkspaces((workspaceResult.data ?? []) as SlackWorkspace[]);
-    if (studentResult.error) setError('교육생 정보를 불러오지 못했습니다: ' + studentResult.error.message);
-    else setStudents((studentResult.data ?? []) as Student[]);
-    if (scheduleResult.error) setError('일정 정보를 불러오지 못했습니다: ' + scheduleResult.error.message);
-    else setSchedules((scheduleResult.data ?? []) as Schedule[]);
-    if (reminderResult.error) setError('리마인더 정보를 불러오지 못했습니다: ' + reminderResult.error.message);
-    else setReminders((reminderResult.data ?? []) as Reminder[]);
-    if (logResult.error) setError('발송 내역을 불러오지 못했습니다: ' + logResult.error.message);
-    else setSendLogs((logResult.data ?? []) as SendLog[]);
-    if (formResult.error) setError('Google Form 설정을 불러오지 못했습니다: ' + formResult.error.message);
-    else setFormTrackings((formResult.data ?? []) as FormTracking[]);
-    if (submissionResult.error) setError('제출 현황을 불러오지 못했습니다: ' + submissionResult.error.message);
-    else setFormSubmissions((submissionResult.data ?? []) as FormSubmission[]);
-    if (!selectedTrack && trackResult.data?.[0]) setSelectedTrack(trackResult.data[0].id);
+    if (studentResult.error) setError('교육생 정보를 불러오지 못했습니다: ' + studentResult.error.message); else setStudents((studentResult.data ?? []) as Student[]);
+    if (scheduleResult.error) setError('일정 정보를 불러오지 못했습니다: ' + scheduleResult.error.message); else setSchedules((scheduleResult.data ?? []) as Schedule[]);
+    const scheduleIds = (scheduleResult.data ?? []).map((item) => item.id);
+    const reminderResult = scheduleIds.length ? await supabase.from('reminders').select('id,schedule_id,channel_announcement,direct_message,offset_minutes,message_template,scheduled_for,status,created_at').in('schedule_id', scheduleIds).order('scheduled_for', { ascending: true }) : { data: [], error: null };
+    if (reminderResult.error) setError('리마인더 정보를 불러오지 못했습니다: ' + reminderResult.error.message); else setReminders((reminderResult.data ?? []) as Reminder[]);
+    const reminderIds = (reminderResult.data ?? []).map((item) => item.id);
+    const formResult = scheduleIds.length ? await supabase.from('form_trackings').select('id,schedule_id,form_url,google_form_id,form_title,response_sheet_id,name_column,email_column,email_auto_collected,last_synced_at').in('schedule_id', scheduleIds).order('created_at', { ascending: false }) : { data: [], error: null };
+    if (formResult.error) setError('Google Form 설정을 불러오지 못했습니다: ' + formResult.error.message); else setFormTrackings((formResult.data ?? []) as FormTracking[]);
+    const formIds = (formResult.data ?? []).map((item) => item.id);
+    const submissionResult = formIds.length ? await supabase.from('form_submissions').select('id,form_tracking_id,student_id,responder_name,responder_email,submitted_at,match_status').in('form_tracking_id', formIds).order('submitted_at', { ascending: false }).limit(5000) : { data: [], error: null };
+    if (submissionResult.error) setError('제출 현황을 불러오지 못했습니다: ' + submissionResult.error.message); else setFormSubmissions((submissionResult.data ?? []) as FormSubmission[]);
+    const logResult = reminderIds.length ? await supabase.from('send_logs').select('id,reminder_id,student_id,message_type,destination_id,status,slack_message_ts,error_message,sent_at').in('reminder_id', reminderIds).order('sent_at', { ascending: false }).limit(200) : { data: [], error: null };
+    if (logResult.error) setError('발송 내역을 불러오지 못했습니다: ' + logResult.error.message); else setSendLogs((logResult.data ?? []) as SendLog[]);
     setLoading(false);
   }, [supabase, selectedTrack]);
 
@@ -144,7 +145,7 @@ export default function Home() {
     if (insertError) setError('트랙 등록 실패: ' + insertError.message);
     else {
       setTracks((current) => editingTrackId ? current.map((item) => item.id === data.id ? data as Track : item) : [data as Track, ...current]);
-      setSelectedTrack(data.id);
+      setSelectedTrack(data.id); setActive('dashboard');
       setTrackName(''); setCohort(''); setTrackStartDate(''); setTrackEndDate(''); setTrackWorkspaceId(''); setTrackAnnouncementChannel(''); setTrackOperationsChannel(''); setEditingTrackId(null); setShowTrackForm(false);
       setNotice(editingTrackId ? '트랙 정보를 수정했어.' : '트랙이 등록됐어.');
     }
@@ -165,7 +166,7 @@ export default function Home() {
     else {
       const remaining = tracks.filter((item) => item.id !== track.id);
       setTracks(remaining);
-      setSelectedTrack(remaining[0]?.id || '');
+      if (selectedTrack === track.id) { setSelectedTrack(''); setActive('tracks'); }
       setNotice('트랙을 삭제했어.');
     }
     setSaving(false);
@@ -254,7 +255,7 @@ export default function Home() {
 
   const createSchedule = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const trackId = scheduleTrack || selectedTrack || tracks[0]?.id;
+    const trackId = selectedTrack;
     if (!trackId || !scheduleTitle.trim() || !scheduleStart) { setError('트랙, 일정명, 시작 일시를 입력해 주세요.'); return; }
     setSaving(true); setError(''); setNotice('');
     const { data: { user } } = await supabase.auth.getUser();
@@ -318,12 +319,14 @@ export default function Home() {
     else setStudents((current) => current.map((item) => item.id === student.id ? { ...item, is_active: !item.is_active } : item));
   };
 
-  const activeStudents = students.filter((student) => student.is_active);
+  const activeStudents = students.filter((student) => student.track_id === selectedTrack && student.is_active);
   const filteredStudents = students.filter((student) => student.track_id === selectedTrack && student.name.includes(search));
   const selectedTrackInfo = tracks.find((track) => track.id === selectedTrack);
+  const chooseTrack = (trackId: string) => { setSelectedTrack(trackId); setActive('dashboard'); setError(''); setNotice(''); setSearch(''); };
+  const returnToTracks = () => { setSelectedTrack(''); setActive('tracks'); setError(''); setNotice(''); };
   const todayKey = new Date().toLocaleDateString('en-CA');
-  const todaySchedules = schedules.filter((item) => item.starts_at && new Date(item.starts_at).toLocaleDateString('en-CA') === todayKey);
-  const upcomingSchedules = schedules.filter((item) => item.starts_at && new Date(item.starts_at).getTime() >= Date.now()).slice(0, 6);
+  const todaySchedules = schedules.filter((item) => item.track_id === selectedTrack && item.starts_at && new Date(item.starts_at).toLocaleDateString('en-CA') === todayKey);
+  const upcomingSchedules = schedules.filter((item) => item.track_id === selectedTrack && item.starts_at && new Date(item.starts_at).getTime() >= Date.now()).slice(0, 6);
   const studentLabel = (id: string | null) => id ? students.find((item) => item.id === id)?.name ?? '알 수 없는 교육생' : '전체 대상';
   const reminderScheduleLabel = (id: string) => schedules.find((item) => item.id === id)?.title ?? '삭제된 일정';
   const offsetLabel = (minutes: number) => minutes >= 1440 ? `D-${minutes / 1440}` : minutes >= 60 ? `${minutes / 60}시간 전` : `${minutes}분 전`;
@@ -337,16 +340,18 @@ export default function Home() {
       <aside className="sidebar">
         <div className="brand"><span className="brand-mark">R</span><div><strong>Reminder</strong><small>OPERATIONS HUB</small></div></div>
         <div className="workspace-label">WORKSPACE</div>
-        <nav className="nav-list" aria-label="주 메뉴">
-          {menus.map((item) => <button key={item.key} className={`nav-item ${active === item.key ? 'active' : ''}`} onClick={() => { setActive(item.key); setError(''); setNotice(''); }}><span className="nav-icon">{item.icon}</span>{item.label}</button>)}
-        </nav>
+        {selectedTrackInfo && <div className="sidebar-track"><span>선택된 트랙</span><strong>{selectedTrackInfo.name}</strong><small>{selectedTrackInfo.cohort}</small></div>}
+        {selectedTrackInfo && <nav className="nav-list" aria-label="주 메뉴">
+          {menus.filter((item) => item.key !== 'tracks').map((item) => <button key={item.key} className={`nav-item ${active === item.key ? 'active' : ''}`} onClick={() => { setActive(item.key); setError(''); setNotice(''); }}><span className="nav-icon">{item.icon}</span>{item.label}</button>)}
+        </nav>}
+        <button className="nav-item track-switch" onClick={returnToTracks}><span className="nav-icon">↩</span>{selectedTrackInfo ? '트랙 변경' : '트랙 목록'}</button>
         <div className="sidebar-bottom"><button className={`nav-item ${active === 'settings' ? 'active' : ''}`} onClick={() => { window.location.href = '/settings/slack'; }}><span className="nav-icon">⚙</span>설정</button><div className="profile"><div className="avatar">운</div><div className="profile-text"><strong>운영 담당자</strong><small>{userEmail || '내 계정'}</small></div><button className="logout-button" onClick={signOut}>로그아웃</button></div></div>
       </aside>
 
       <section className="main-area">
-        <header className="topbar"><div className="breadcrumb">Reminder <span>/</span> {pageTitles[active]}</div><div className="top-actions"><span className="connection-dot" /> Supabase 연결됨</div></header>
+        <header className="topbar"><div className="breadcrumb">Reminder <span>/</span> {selectedTrackInfo ? `${selectedTrackInfo.name} ${selectedTrackInfo.cohort} / ${pageTitles[active]}` : pageTitles[active]}</div><div className="top-actions"><span className="connection-dot" /> Supabase 연결됨</div></header>
         <div className="content">
-          <div className="page-heading"><div><p className="eyebrow">OPERATIONS OVERVIEW</p><h1>{pageTitles[active]}</h1><p className="subheading">트랙 운영 일정과 리마인더를 한곳에서 관리하세요.</p></div>{active === 'tracks' && <div className="heading-actions"><button className="primary-button" onClick={() => { setEditingTrackId(null); setTrackName(''); setCohort(''); setTrackStartDate(''); setTrackEndDate(''); setTrackWorkspaceId(''); setTrackAnnouncementChannel(''); setTrackOperationsChannel(''); setShowTrackForm(true); }}>＋ 트랙 등록</button></div>}</div>
+          <div className="page-heading"><div><p className="eyebrow">{selectedTrackInfo ? 'TRACK OPERATIONS' : 'OPERATIONS HUB'}</p><h1>{selectedTrackInfo ? `${selectedTrackInfo.name} ${selectedTrackInfo.cohort} · ${pageTitles[active]}` : '운영할 트랙을 선택해 주세요'}</h1><p className="subheading">{selectedTrackInfo ? '선택한 트랙의 운영 정보만 관리합니다.' : '트랙을 선택하면 해당 트랙의 대시보드와 운영 메뉴가 열립니다.'}</p></div>{active === 'tracks' && <div className="heading-actions"><button className="primary-button" onClick={() => { setEditingTrackId(null); setTrackName(''); setCohort(''); setTrackStartDate(''); setTrackEndDate(''); setTrackWorkspaceId(''); setTrackAnnouncementChannel(''); setTrackOperationsChannel(''); setShowTrackForm(true); }}>＋ 트랙 등록</button></div>}</div>
 
           {error && <div className="feedback error-feedback">{error}</div>}
           {notice && <div className="feedback success-feedback">{notice}</div>}
@@ -356,28 +361,34 @@ export default function Home() {
                 <div className="stat-card"><span>오늘의 일정</span><strong>{todaySchedules.length}</strong><small>오늘 예정된 일정</small></div>
                 <div className="stat-card"><span>예정된 리마인더</span><strong>{reminders.filter((item) => item.status === 'pending' && new Date(item.scheduled_for).getTime() >= Date.now()).length}</strong><small>발송 설정 대기 중</small></div>
                 <div className="stat-card"><span>활성 교육생</span><strong>{activeStudents.length}</strong><small>등록된 활성 교육생</small></div>
-                <div className="stat-card"><span>관리 중인 트랙</span><strong>{tracks.filter((track) => track.is_active).length}</strong><small>등록된 활성 트랙</small></div>
+                <div className="stat-card"><span>현재 트랙 수강생</span><strong>{activeStudents.length}</strong><small>선택한 트랙의 활성 수강생</small></div>
               </div>
               <div className="dashboard-grid">
                 <section className="panel"><div className="panel-heading"><div><h2>오늘의 일정</h2><p>오늘 진행되는 주요 운영 일정</p></div><button className="text-button" onClick={() => setActive('schedules')}>전체 보기 →</button></div>{todaySchedules.length ? <div className="simple-list">{todaySchedules.map((item) => <div className="simple-list-row" key={item.id}><strong>{item.title}</strong><span>{formatDateTime(item.starts_at)}</span><small>{trackLabel(item.track_id)}</small></div>)}</div> : <div className="empty-state"><div className="empty-icon">▤</div><strong>오늘 등록된 일정이 없습니다</strong><p>OT, 특강, 팀 편성, 프로젝트 마일스톤 등을 등록해 보세요.</p><button className="outline-button" onClick={() => setActive('schedules')}>일정 관리로 이동</button></div>}</section>
                 <section className="panel"><div className="panel-heading"><div><h2>제출 현황</h2><p>마감이 예정된 제출 항목</p></div><button className="text-button" onClick={() => setActive('forms')}>전체 보기 →</button></div>{formTrackings.length ? <div className="simple-list">{formTrackings.slice(0, 4).map((form) => { const schedule = schedules.find((item) => item.id === form.schedule_id); const submitted = new Set(formSubmissions.filter((row) => row.form_tracking_id === form.id && row.match_status === 'matched' && row.student_id).map((row) => row.student_id)); const total = students.filter((student) => student.track_id === schedule?.track_id && student.is_active).length; return <div className="simple-list-row" key={form.id}><strong>{form.form_title || 'Google Form'}</strong><span>{submitted.size}/{total}명 제출</span><small>미제출 {Math.max(total - submitted.size, 0)}명</small></div>; })}</div> : <div className="empty-state compact"><div className="empty-icon">☷</div><strong>추적 중인 제출 항목이 없습니다</strong><p>Google Form이나 과제를 연결하면 제출 현황을 확인할 수 있어요.</p><button className="outline-button" onClick={() => setActive('forms')}>제출 항목 연결하기</button></div>}</section>
               </div>
-              <section className="panel upcoming-panel"><div className="panel-heading"><div><h2>등록된 트랙</h2><p>현재 Reminder에서 관리하는 트랙</p></div><button className="text-button" onClick={() => setActive('tracks')}>트랙 관리 →</button></div>{tracks.length ? <div className="simple-list">{tracks.slice(0, 5).map((track) => <div className="simple-list-row" key={track.id}><strong>{track.name}</strong><span>{track.cohort}</span><small>{students.filter((student) => student.track_id === track.id && student.is_active).length}명</small></div>)}</div> : <div className="table-empty">아직 등록된 트랙이 없습니다.</div>}</section>
+              <section className="panel upcoming-panel"><div className="panel-heading"><div><h2>다가오는 일정</h2><p>현재 트랙의 다음 운영 일정</p></div><button className="text-button" onClick={() => setActive('schedules')}>일정 관리 →</button></div>{upcomingSchedules.length ? <div className="simple-list">{upcomingSchedules.map((item) => <div className="simple-list-row" key={item.id}><strong>{item.title}</strong><span>{formatDateTime(item.starts_at)}</span><small>{item.category === 'submission' ? '제출/설문' : '일반 일정'}</small></div>)}</div> : <div className="table-empty">예정된 일정이 없습니다.</div>}</section>
             </>}
 
             {active === 'history' && <section className="panel tracks-panel"><div className="panel-heading"><div><h2>메시지 발송 내역</h2><p>Slack 발송 결과와 실패 사유를 확인할 수 있어요.</p></div><span className="count-label">최근 {sendLogs.length}건</span></div>{sendLogs.length ? <div className="student-table-wrap"><table className="student-table"><thead><tr><th>발송 시각</th><th>유형</th><th>대상</th><th>상태</th><th>오류 내용</th></tr></thead><tbody>{sendLogs.map((log) => <tr key={log.id}><td>{formatDateTime(log.sent_at)}</td><td>{({channel:'채널 공지',dm:'개별 DM',operations:'운영 채널'})[log.message_type]}</td><td>{studentLabel(log.student_id)}</td><td><span className={log.status === 'sent' ? 'status-active' : log.status === 'failed' ? 'status-inactive' : 'muted-label'}>{({sent:'성공',failed:'실패',skipped:'건너뜀'})[log.status]}</span></td><td>{log.error_message || '—'}</td></tr>)}</tbody></table></div> : <div className="empty-state"><div className="empty-icon">↗</div><strong>아직 발송 내역이 없습니다</strong><p>Slack 발송 기능을 연결하면 성공·실패 내역이 이곳에 쌓여요.</p></div>}</section>}
 
             {active === 'reminders' && <section className="panel tracks-panel"><div className="panel-heading"><div><h2>리마인더 설정</h2><p>일정 시작 또는 제출 마감 시점에 맞춰 알림 시점을 저장해요.</p></div><button className="primary-button" onClick={() => { setReminderSchedule(schedules[0]?.id ?? ''); setShowReminderForm(true); }} disabled={!schedules.length}>＋ 리마인더 추가</button></div>{reminders.length ? <div className="student-table-wrap"><table className="student-table"><thead><tr><th>연결 일정</th><th>발송 시점</th><th>발송 예정</th><th>전달 방식</th><th>상태</th><th></th></tr></thead><tbody>{reminders.map((item) => <tr key={item.id}><td><strong>{reminderScheduleLabel(item.schedule_id)}</strong></td><td>{offsetLabel(item.offset_minutes)}</td><td>{formatDateTime(item.scheduled_for)}</td><td>{[item.channel_announcement ? '채널 공지' : '', item.direct_message ? '개별 DM' : ''].filter(Boolean).join(' · ') || '미설정'}</td><td><span className={item.status === 'pending' ? 'status-active' : 'muted-label'}>{({pending:'발송 대기',processing:'처리 중',sent:'발송 완료',failed:'실패',cancelled:'취소'})[item.status]}</span></td><td>{item.status === 'pending' && <button className="text-button danger-text" onClick={() => void cancelReminder(item)}>취소</button>}</td></tr>)}</tbody></table></div> : <div className="empty-state"><div className="empty-icon">◷</div><strong>등록된 리마인더가 없습니다</strong><p>일정에 D-2, D-1, 당일, 3시간 전, 1시간 전 알림을 설정할 수 있어요.</p>{!schedules.length ? <p>먼저 일정 관리에서 일정을 등록해 주세요.</p> : <button className="primary-button" onClick={() => { setReminderSchedule(schedules[0].id); setShowReminderForm(true); }}>첫 리마인더 설정하기</button>}</div>}</section>}
 
-            {active === 'schedules' && <section className="panel tracks-panel"><div className="panel-heading"><div><h2>전체 일정</h2><p>트랙별 주요 운영 일정을 등록하고 관리해요.</p></div><button className="primary-button" onClick={() => { setScheduleTrack(selectedTrack || tracks[0]?.id || ''); setShowScheduleForm(true); }} disabled={!tracks.length}>＋ 일정 등록</button></div>{schedules.length ? <div className="student-table-wrap"><table className="student-table"><thead><tr><th>일정</th><th>트랙</th><th>구분</th><th>시작</th><th>마감</th><th>장소</th><th></th></tr></thead><tbody>{schedules.map((item) => <tr key={item.id}><td><strong>{item.title}</strong>{item.description && <div className="schedule-description">{item.description}</div>}</td><td>{trackLabel(item.track_id)}</td><td>{item.category === 'submission' ? '제출/설문' : '일반 일정'}</td><td>{formatDateTime(item.starts_at)}</td><td>{formatDateTime(item.deadline_at)}</td><td>{item.location || '—'}</td><td><button className="text-button danger-text" onClick={() => void deleteSchedule(item)}>삭제</button></td></tr>)}</tbody></table></div> : <div className="empty-state"><div className="empty-icon">▤</div><strong>등록된 일정이 없습니다</strong><p>OT, 특강, 팀 편성, 프로젝트 마일스톤 등을 등록해 보세요.</p>{!tracks.length ? <p>일정을 등록하려면 먼저 트랙을 만들어야 해요.</p> : <button className="primary-button" onClick={() => { setScheduleTrack(tracks[0].id); setShowScheduleForm(true); }}>첫 일정 등록하기</button>}</div>}</section>}
+            {active === 'schedules' && <section className="panel tracks-panel"><div className="panel-heading"><div><h2>일정 관리</h2><p>선택한 트랙의 주요 운영 일정을 등록하고 관리해요.</p></div><button className="primary-button" onClick={() => { setScheduleTrack(selectedTrack || tracks[0]?.id || ''); setShowScheduleForm(true); }} disabled={!tracks.length}>＋ 일정 등록</button></div>{schedules.length ? <div className="student-table-wrap"><table className="student-table"><thead><tr><th>일정</th><th>트랙</th><th>구분</th><th>시작</th><th>마감</th><th>장소</th><th></th></tr></thead><tbody>{schedules.map((item) => <tr key={item.id}><td><strong>{item.title}</strong>{item.description && <div className="schedule-description">{item.description}</div>}</td><td>{trackLabel(item.track_id)}</td><td>{item.category === 'submission' ? '제출/설문' : '일반 일정'}</td><td>{formatDateTime(item.starts_at)}</td><td>{formatDateTime(item.deadline_at)}</td><td>{item.location || '—'}</td><td><button className="text-button danger-text" onClick={() => void deleteSchedule(item)}>삭제</button></td></tr>)}</tbody></table></div> : <div className="empty-state"><div className="empty-icon">▤</div><strong>등록된 일정이 없습니다</strong><p>OT, 특강, 팀 편성, 프로젝트 마일스톤 등을 등록해 보세요.</p>{!tracks.length ? <p>일정을 등록하려면 먼저 트랙을 만들어야 해요.</p> : <button className="primary-button" onClick={() => { setScheduleTrack(tracks[0].id); setShowScheduleForm(true); }}>첫 일정 등록하기</button>}</div>}</section>}
 
-            {active === 'tracks' && <section className="panel tracks-panel">
-              <div className="panel-heading"><div><h2>트랙 및 교육생</h2><p>트랙을 선택해 소속 교육생을 관리할 수 있어요.</p></div><span className="count-label">{tracks.length}개 트랙 · {students.length}명</span></div>
-              {!tracks.length ? <div className="empty-state"><div className="empty-icon">♙</div><strong>등록된 트랙이 없습니다</strong><p>먼저 트랙명과 기수를 등록해 주세요.</p><button className="primary-button" onClick={() => setShowTrackForm(true)}>첫 트랙 등록하기</button></div> : <>
-                <div className="track-toolbar"><div className="track-tabs">{tracks.map((track) => <button key={track.id} className={selectedTrack === track.id ? 'track-tab selected' : 'track-tab'} onClick={() => { setSelectedTrack(track.id); setSearch(''); }}>{track.name}<span>{track.cohort}</span></button>)}</div><div className="track-search"><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="교육생 검색" /></div></div>
-                {selectedTrackInfo && <div className="track-summary"><div><strong>{selectedTrackInfo.name}</strong><span>{selectedTrackInfo.cohort}</span></div><div className="track-summary-actions"><button className="primary-button" onClick={() => { setStudentAnnouncementChannel(selectedTrackInfo.announcement_channel_id || ''); setStudentNames(''); setMappingResult(null); setShowStudentForm(true); }}>＋ 교육생 등록</button><button className="outline-button" onClick={() => { setEditingTrackId(selectedTrackInfo.id); setTrackName(selectedTrackInfo.name); setCohort(selectedTrackInfo.cohort); setTrackStartDate(selectedTrackInfo.start_date || ''); setTrackEndDate(selectedTrackInfo.end_date || ''); setTrackWorkspaceId(selectedTrackInfo.slack_workspace_id || ''); setTrackAnnouncementChannel(selectedTrackInfo.announcement_channel_id || ''); setTrackOperationsChannel(selectedTrackInfo.operations_channel_id || ''); setShowTrackForm(true); }}>수정</button><button className="outline-button danger-text" onClick={() => void deleteTrack(selectedTrackInfo)}>삭제</button></div><small>활성 {students.filter((student) => student.track_id === selectedTrack && student.is_active).length}명 / 전체 {students.filter((student) => student.track_id === selectedTrack).length}명</small></div>}
-                {filteredStudents.length ? <div className="student-table-wrap"><table className="student-table"><thead><tr><th>이름</th><th>Slack ID</th><th>활성</th></tr></thead><tbody>{filteredStudents.map((student) => <tr key={student.id}><td><strong>{student.name}</strong></td><td><code>{student.slack_user_id || '—'}</code></td><td><button className={student.is_active ? 'toggle-pill on' : 'toggle-pill'} onClick={() => void toggleStudent(student)}>{student.is_active ? 'ON' : 'OFF'}</button></td></tr>)}</tbody></table></div> : <div className="table-empty">등록된 교육생이 없어요. 이름을 붙여 넣어 한 번에 등록해 보세요.<div className="empty-action"><button className="outline-button" onClick={() => { setStudentAnnouncementChannel(tracks.find((track) => track.id === selectedTrack)?.announcement_channel_id || ''); setMappingResult(null); setShowStudentForm(true); }}>교육생 등록하기</button></div></div>}
-              </>}
+            {active === 'tracks' && <section className="track-card-grid">
+              {tracks.length ? tracks.map((track) => <article className="track-card" key={track.id}>
+                <div className="track-card-top"><span className="track-card-mark">R</span><span className={track.is_active ? 'track-state active' : 'track-state'}>{track.is_active ? '운영 중' : '종료'}</span></div>
+                <h2>{track.name}</h2><p>{track.cohort}</p>
+                <div className="track-card-meta"><span>수강생 {students.filter((student) => student.track_id === track.id).length}명</span><span>{track.start_date || '시작일 미정'}{track.end_date ? ` — ${track.end_date}` : ''}</span></div>
+                <div className="track-card-actions"><button className="primary-button" onClick={() => chooseTrack(track.id)}>트랙 열기 →</button><button className="outline-button" onClick={() => { setEditingTrackId(track.id); setTrackName(track.name); setCohort(track.cohort); setTrackStartDate(track.start_date || ''); setTrackEndDate(track.end_date || ''); setTrackWorkspaceId(track.slack_workspace_id || ''); setTrackAnnouncementChannel(track.announcement_channel_id || ''); setTrackOperationsChannel(track.operations_channel_id || ''); setShowTrackForm(true); }}>수정</button><button className="outline-button danger-text" onClick={() => void deleteTrack(track)}>삭제</button></div>
+              </article>) : <div className="panel empty-state"><div className="empty-icon">♙</div><strong>등록된 트랙이 없습니다</strong><p>첫 트랙을 등록하면 이곳에서 운영을 시작할 수 있어요.</p></div>}
+            </section>}
+
+            {active === 'students' && <section className="panel tracks-panel">
+              <div className="panel-heading"><div><h2>수강생 관리</h2><p>{selectedTrackInfo?.name} {selectedTrackInfo?.cohort} 소속 수강생만 표시합니다.</p></div><div className="track-summary-actions"><span className="count-label">{filteredStudents.length}명</span><button className="primary-button" onClick={() => { setStudentAnnouncementChannel(selectedTrackInfo?.announcement_channel_id || ''); setStudentNames(''); setMappingResult(null); setShowStudentForm(true); }}>＋ 수강생 등록</button></div></div>
+              <div className="track-toolbar"><div className="track-search"><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="수강생 검색" /></div></div>
+              {filteredStudents.length ? <div className="student-table-wrap"><table className="student-table"><thead><tr><th>이름</th><th>Slack ID</th><th>활성</th></tr></thead><tbody>{filteredStudents.map((student) => <tr key={student.id}><td><strong>{student.name}</strong></td><td><code>{student.slack_user_id || '—'}</code></td><td><button className={student.is_active ? 'toggle-pill on' : 'toggle-pill'} onClick={() => void toggleStudent(student)}>{student.is_active ? 'ON' : 'OFF'}</button></td></tr>)}</tbody></table></div> : <div className="empty-state"><div className="empty-icon">♙</div><strong>등록된 수강생이 없습니다</strong><p>이 트랙의 수강생을 한 번에 등록해 보세요.</p><button className="primary-button" onClick={() => { setStudentAnnouncementChannel(selectedTrackInfo?.announcement_channel_id || ''); setShowStudentForm(true); }}>첫 수강생 등록하기</button></div>}
             </section>}
 
             {active === 'forms' && <section className="panel tracks-panel">
@@ -397,14 +408,14 @@ export default function Home() {
               </div>}
             </section>}
 
-            {active !== 'dashboard' && active !== 'tracks' && active !== 'schedules' && active !== 'reminders' && active !== 'history' && active !== 'forms' && <section className="panel section-empty"><div className="empty-state"><div className="empty-icon">{menus.find((m) => m.key === active)?.icon ?? '⚙'}</div><strong>{active === 'settings' ? '연동 및 계정 설정' : `${pageTitles[active]} 준비 중`}</strong><p>{active === 'settings' ? 'Slack, Google 계정과 운영자 권한을 설정할 수 있도록 준비하고 있습니다.' : '이 화면은 다음 단계에서 실제 데이터베이스와 연결할 예정입니다.'}</p></div></section>}
+            {active !== 'dashboard' && active !== 'tracks' && active !== 'students' && active !== 'schedules' && active !== 'reminders' && active !== 'history' && active !== 'forms' && <section className="panel section-empty"><div className="empty-state"><div className="empty-icon">{menus.find((m) => m.key === active)?.icon ?? '⚙'}</div><strong>{active === 'settings' ? '연동 및 계정 설정' : `${pageTitles[active]} 준비 중`}</strong><p>{active === 'settings' ? 'Slack, Google 계정과 운영자 권한을 설정할 수 있도록 준비하고 있습니다.' : '이 화면은 다음 단계에서 실제 데이터베이스와 연결할 예정입니다.'}</p></div></section>}
           </>}
         </div>
       </section>
 
       {showReminderForm && <div className="modal-backdrop" onClick={() => setShowReminderForm(false)}><section className="modal" onClick={(event) => event.stopPropagation()}><div className="modal-heading"><div><p className="eyebrow">NEW REMINDER</p><h2>리마인더 설정</h2></div><button className="icon-button" onClick={() => setShowReminderForm(false)} aria-label="닫기">×</button></div><form className="data-form" onSubmit={createReminder}><label>연결할 일정<select value={reminderSchedule} onChange={(event) => setReminderSchedule(event.target.value)} required>{schedules.map((item) => <option key={item.id} value={item.id}>{item.title} · {item.category === 'submission' ? '마감 기준' : '시작 기준'}</option>)}</select></label><label>발송 시점<select value={reminderOffset} onChange={(event) => setReminderOffset(event.target.value)}><option value="2880">D-2 (2일 전)</option><option value="1440">D-1 (1일 전)</option><option value="0">당일</option><option value="180">3시간 전</option><option value="60">1시간 전</option></select></label><div className="reminder-targets"><span>전달 방식</span><label><input type="checkbox" checked={reminderDm} onChange={(event) => setReminderDm(event.target.checked)} /> 개별 DM</label><label><input type="checkbox" checked={reminderChannel} onChange={(event) => setReminderChannel(event.target.checked)} /> 채널 공지</label></div><label>메시지 템플릿<textarea value={reminderTemplate} onChange={(event) => setReminderTemplate(event.target.value)} rows={7} required /></label><p className="form-help">사용 가능한 변수: {'{이름}'}, {'{트랙/기수}'}, {'{폼 제목}'}, {'{마감일}'}, {'{폼URL}'}<br/>저장된 발송 예정 시각은 일정의 시작 또는 마감 일시를 기준으로 계산돼요. Slack 실제 발송은 다음 연동 단계에서 활성화할게요.</p><button className="primary-button full" type="submit" disabled={saving}>{saving ? '저장 중...' : '리마인더 저장'}</button></form></section></div>}
 
-      {showScheduleForm && <div className="modal-backdrop" onClick={() => setShowScheduleForm(false)}><section className="modal" onClick={(event) => event.stopPropagation()}><div className="modal-heading"><div><p className="eyebrow">NEW SCHEDULE</p><h2>일정 등록</h2></div><button className="icon-button" onClick={() => setShowScheduleForm(false)} aria-label="닫기">×</button></div><form className="data-form" onSubmit={createSchedule}><label>대상 트랙<select value={scheduleTrack} onChange={(event) => setScheduleTrack(event.target.value)} required>{tracks.map((track) => <option key={track.id} value={track.id}>{track.name} · {track.cohort}</option>)}</select></label><label>일정명<input value={scheduleTitle} onChange={(event) => setScheduleTitle(event.target.value)} placeholder="예: 최종 프로젝트 발표" required /></label><label>일정 구분<select value={scheduleCategory} onChange={(event) => setScheduleCategory(event.target.value as 'general' | 'submission')}><option value="general">일반 일정</option><option value="submission">제출 / 설문</option></select></label><label>시작 일시<input type="datetime-local" value={scheduleStart} onChange={(event) => setScheduleStart(event.target.value)} required /></label><label>마감 일시 (선택)<input type="datetime-local" value={scheduleDeadline} onChange={(event) => setScheduleDeadline(event.target.value)} /></label><label>장소 / 링크 (선택)<input value={scheduleLocation} onChange={(event) => setScheduleLocation(event.target.value)} placeholder="예: Zoom 또는 강의실" /></label><label>메모 (선택)<textarea value={scheduleDescription} onChange={(event) => setScheduleDescription(event.target.value)} rows={3} placeholder="일정 관련 안내 사항" /></label><p className="form-help">일정 저장 기능이며, Slack 공지나 리마인더 발송은 다음 단계에서 연결할게요.</p><button className="primary-button full" type="submit" disabled={saving}>{saving ? '등록 중...' : '일정 등록'}</button></form></section></div>}
+      {showScheduleForm && <div className="modal-backdrop" onClick={() => setShowScheduleForm(false)}><section className="modal" onClick={(event) => event.stopPropagation()}><div className="modal-heading"><div><p className="eyebrow">NEW SCHEDULE</p><h2>일정 등록</h2></div><button className="icon-button" onClick={() => setShowScheduleForm(false)} aria-label="닫기">×</button></div><form className="data-form" onSubmit={createSchedule}><label>대상 트랙<input value={selectedTrackInfo ? `${selectedTrackInfo.name} ${selectedTrackInfo.cohort}` : ''} readOnly /></label><label>일정명<input value={scheduleTitle} onChange={(event) => setScheduleTitle(event.target.value)} placeholder="예: 최종 프로젝트 발표" required /></label><label>일정 구분<select value={scheduleCategory} onChange={(event) => setScheduleCategory(event.target.value as 'general' | 'submission')}><option value="general">일반 일정</option><option value="submission">제출 / 설문</option></select></label><label>시작 일시<input type="datetime-local" value={scheduleStart} onChange={(event) => setScheduleStart(event.target.value)} required /></label><label>마감 일시 (선택)<input type="datetime-local" value={scheduleDeadline} onChange={(event) => setScheduleDeadline(event.target.value)} /></label><label>장소 / 링크 (선택)<input value={scheduleLocation} onChange={(event) => setScheduleLocation(event.target.value)} placeholder="예: Zoom 또는 강의실" /></label><label>메모 (선택)<textarea value={scheduleDescription} onChange={(event) => setScheduleDescription(event.target.value)} rows={3} placeholder="일정 관련 안내 사항" /></label><p className="form-help">일정 저장 기능이며, Slack 공지나 리마인더 발송은 다음 단계에서 연결할게요.</p><button className="primary-button full" type="submit" disabled={saving}>{saving ? '등록 중...' : '일정 등록'}</button></form></section></div>}
 
       {showTrackForm && <div className="modal-backdrop" onClick={() => setShowTrackForm(false)}><section className="modal" onClick={(event) => event.stopPropagation()}><div className="modal-heading"><div><p className="eyebrow">TRACK SETTINGS</p><h2>{editingTrackId ? '트랙 수정' : '새 트랙 추가'}</h2></div><button className="icon-button" onClick={() => setShowTrackForm(false)} aria-label="닫기">×</button></div><form className="data-form" onSubmit={createTrack}><label>트랙명 *<input value={trackName} onChange={(event) => setTrackName(event.target.value)} placeholder="예: Unreal" required /></label><label>기수 *<input value={cohort} onChange={(event) => setCohort(event.target.value)} placeholder="예: 7" required /></label><div className="form-two-col"><label>시작일<input type="date" value={trackStartDate} onChange={(event) => setTrackStartDate(event.target.value)} /></label><label>종료일<input type="date" value={trackEndDate} min={trackStartDate || undefined} onChange={(event) => setTrackEndDate(event.target.value)} /></label></div><label>Slack 워크스페이스<select value={trackWorkspaceId} onChange={(event) => { setTrackWorkspaceId(event.target.value); const workspace = workspaces.find((item) => item.id === event.target.value); if (workspace) { setTrackAnnouncementChannel(workspace.announcement_channel_id || ''); setTrackOperationsChannel(workspace.operations_channel_id || ''); } }}><option value="">선택 안 함</option>{workspaces.map((workspace) => <option key={workspace.id} value={workspace.id}>{workspace.name}</option>)}</select><span className="form-help">{workspaces.length ? '연결할 워크스페이스를 선택해 주세요.' : '등록된 워크스페이스가 없습니다. 먼저 Slack 설정에서 워크스페이스를 추가해 주세요.'}</span></label><label>Slack 공지 채널 ID<input value={trackAnnouncementChannel} onChange={(event) => setTrackAnnouncementChannel(event.target.value)} placeholder="예: C012ABC34EF" /></label><label>운영진 채널 ID<input value={trackOperationsChannel} onChange={(event) => setTrackOperationsChannel(event.target.value)} placeholder="예: C012ABC34EF" /><span className="form-help">채널 우클릭 → 채널 세부 정보 보기 → 하단 ID 복사</span></label><div className="modal-actions"><button type="button" className="outline-button" onClick={() => { setShowTrackForm(false); setEditingTrackId(null); }}>취소</button><button className="primary-button" type="submit" disabled={saving}>{saving ? '저장 중...' : editingTrackId ? '수정 완료' : '추가'}</button></div></form></section></div>}
 
