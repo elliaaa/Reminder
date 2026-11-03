@@ -208,7 +208,7 @@ export default function Home() {
         <nav className="nav-list" aria-label="주 메뉴">
           {menus.map((item) => <button key={item.key} className={`nav-item ${active === item.key ? 'active' : ''}`} onClick={() => { setActive(item.key); setError(''); setNotice(''); }}><span className="nav-icon">{item.icon}</span>{item.label}</button>)}
         </nav>
-        <div className="sidebar-bottom"><button className={`nav-item ${active === 'settings' ? 'active' : ''}`} onClick={() => setActive('settings')}><span className="nav-icon">⚙</span>설정</button><div className="profile"><div className="avatar">운</div><div className="profile-text"><strong>운영 담당자</strong><small>{userEmail || '내 계정'}</small></div><button className="logout-button" onClick={signOut}>로그아웃</button></div></div>
+        <div className="sidebar-bottom"><button className={`nav-item ${active === 'settings' ? 'active' : ''}`} onClick={() => { window.location.href = '/settings/slack'; }}><span className="nav-icon">⚙</span>설정</button><div className="profile"><div className="avatar">운</div><div className="profile-text"><strong>운영 담당자</strong><small>{userEmail || '내 계정'}</small></div><button className="logout-button" onClick={signOut}>로그아웃</button></div></div>
       </aside>
 
       <section className="main-area">
