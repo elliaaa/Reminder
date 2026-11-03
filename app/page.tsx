@@ -91,12 +91,14 @@ export default function Home() {
       setLoading(false);
       return;
     }
-    const [trackResult, studentResult, scheduleResult, reminderResult, logResult] = await Promise.all([
+    const [trackResult, studentResult, scheduleResult, reminderResult, logResult, formResult, submissionResult] = await Promise.all([
       supabase.from('tracks').select('id,name,cohort,is_active,created_at').order('created_at', { ascending: false }),
       supabase.from('students').select('id,track_id,name,email,slack_user_id,is_active').order('name'),
       supabase.from('schedules').select('id,track_id,title,description,category,starts_at,deadline_at,location,created_at').order('starts_at', { ascending: true, nullsFirst: false }),
       supabase.from('reminders').select('id,schedule_id,channel_announcement,direct_message,offset_minutes,message_template,scheduled_for,status,created_at').order('scheduled_for', { ascending: true }),
       supabase.from('send_logs').select('id,reminder_id,student_id,message_type,destination_id,status,slack_message_ts,error_message,sent_at').order('sent_at', { ascending: false }).limit(200),
+      supabase.from('form_trackings').select('id,schedule_id,form_url,google_form_id,form_title,response_sheet_id,name_column,email_column,email_auto_collected,last_synced_at').order('created_at', { ascending: false }),
+      supabase.from('form_submissions').select('id,form_tracking_id,student_id,responder_name,responder_email,submitted_at,match_status').order('submitted_at', { ascending: false }).limit(5000),
     ]);
     if (trackResult.error) setError('트랙 정보를 불러오지 못했습니다: ' + trackResult.error.message);
     else setTracks((trackResult.data ?? []) as Track[]);
@@ -108,6 +110,10 @@ export default function Home() {
     else setReminders((reminderResult.data ?? []) as Reminder[]);
     if (logResult.error) setError('발송 내역을 불러오지 못했습니다: ' + logResult.error.message);
     else setSendLogs((logResult.data ?? []) as SendLog[]);
+    if (formResult.error) setError('Google Form 설정을 불러오지 못했습니다: ' + formResult.error.message);
+    else setFormTrackings((formResult.data ?? []) as FormTracking[]);
+    if (submissionResult.error) setError('제출 현황을 불러오지 못했습니다: ' + submissionResult.error.message);
+    else setFormSubmissions((submissionResult.data ?? []) as FormSubmission[]);
     if (!selectedTrack && trackResult.data?.[0]) setSelectedTrack(trackResult.data[0].id);
     setLoading(false);
   }, [supabase, selectedTrack]);
@@ -149,6 +155,50 @@ export default function Home() {
       setNotice(`${data?.length ?? 0}명의 교육생을 등록했어.`);
     }
     setSaving(false);
+  };
+
+  const inspectGoogleForm = async () => {
+    if (!formUrl.trim()) { setError('Google Form URL을 입력해 주세요.'); return; }
+    setSaving(true); setError(''); setNotice(''); setInspectedForm(null);
+    const { data, error: invokeError } = await supabase.functions.invoke('google-form-tracking', { body: { action: 'inspect', form_url: formUrl.trim() } });
+    if (invokeError || data?.error) setError(data?.error || invokeError?.message || 'Google Form 정보를 가져오지 못했습니다.');
+    else {
+      setInspectedForm(data);
+      const nameGuess = data.questions.find((q: {id:string;title:string}) => /이름|성명|name/i.test(q.title));
+      const emailGuess = data.questions.find((q: {id:string;title:string}) => /이메일|email/i.test(q.title));
+      setFormNameQuestion(nameGuess?.id || '');
+      setFormEmailQuestion(emailGuess?.id || '');
+      setFormEmailAuto(Boolean(data.email_auto_collected));
+      setNotice('Google Form 정보를 불러왔어. 이름 질문을 선택하고 등록해 줘.');
+    }
+    setSaving(false);
+  };
+
+  const saveFormTracking = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!inspectedForm || !formScheduleId || !formNameQuestion) { setError('연결 일정과 이름 질문을 선택해 주세요.'); return; }
+    setSaving(true); setError(''); setNotice('');
+    const { data, error: insertError } = await supabase.from('form_trackings').insert({
+      schedule_id: formScheduleId, form_url: formUrl.trim(), google_form_id: inspectedForm.form_id,
+      form_title: inspectedForm.title, response_sheet_id: inspectedForm.linked_sheet_id,
+      name_column: formNameQuestion, email_column: formEmailAuto ? null : (formEmailQuestion || null),
+      email_auto_collected: formEmailAuto,
+    }).select('id,schedule_id,form_url,google_form_id,form_title,response_sheet_id,name_column,email_column,email_auto_collected,last_synced_at').single();
+    if (insertError) setError('Google Form 등록 실패: ' + insertError.message);
+    else {
+      setFormTrackings((current) => [data as FormTracking, ...current]);
+      setShowFormSetup(false); setFormUrl(''); setInspectedForm(null);
+      setNotice('Google Form을 등록했어. 이제 응답 동기화를 실행할 수 있어.');
+    }
+    setSaving(false);
+  };
+
+  const syncGoogleForm = async (tracking: FormTracking) => {
+    setSyncingFormId(tracking.id); setError(''); setNotice('');
+    const { data, error: invokeError } = await supabase.functions.invoke('google-form-tracking', { body: { action: 'sync', form_tracking_id: tracking.id } });
+    if (invokeError || data?.error) setError(data?.error || invokeError?.message || '응답 동기화에 실패했습니다.');
+    else { setNotice(data.message); await loadData(); }
+    setSyncingFormId('');
   };
 
   const createSchedule = async (event: React.FormEvent<HTMLFormElement>) => {
