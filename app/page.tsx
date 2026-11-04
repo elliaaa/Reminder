@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
 
-type MenuKey = 'dashboard' | 'schedules' | 'reminders' | 'forms' | 'students' | 'tracks' | 'history' | 'settings';
+type MenuKey = 'dashboard' | 'schedules' | 'announcements' | 'reminders' | 'forms' | 'students' | 'tracks' | 'history' | 'settings';
 type Track = { id: string; name: string; cohort: string; start_date: string | null; end_date: string | null; announcement_channel_id: string | null; operations_channel_id: string | null; slack_workspace_id: string | null; is_active: boolean; created_at: string };
 type SlackWorkspace = { id: string; name: string; announcement_channel_id: string | null; operations_channel_id: string | null };
 type Student = { id: string; track_id: string; name: string; email: string | null; slack_user_id: string | null; slack_mapping_status: 'unmapped' | 'matched' | 'ambiguous' | 'unmatched' | 'error'; slack_display_name: string | null; slack_mapping_error: string | null; is_active: boolean };
@@ -12,16 +12,18 @@ type Reminder = { id: string; schedule_id: string; channel_announcement: boolean
 type SendLog = { id: string; reminder_id: string | null; student_id: string | null; message_type: 'channel' | 'dm' | 'operations'; destination_id: string | null; status: 'sent' | 'failed' | 'skipped'; slack_message_ts: string | null; error_message: string | null; sent_at: string };
 type FormTracking = { id: string; schedule_id: string; form_url: string; google_form_id: string | null; form_title: string | null; response_sheet_id: string | null; name_column: string | null; email_column: string | null; email_auto_collected: boolean; last_synced_at: string | null };
 type FormSubmission = { id: string; form_tracking_id: string; student_id: string | null; responder_name: string | null; responder_email: string | null; submitted_at: string | null; match_status: 'matched' | 'ambiguous' | 'unmatched' | 'excluded' };
+type RecurringAnnouncement = { id: string; track_id: string; title: string; message_template: string; repeat_type: 'daily' | 'weekdays' | 'weekly' | 'custom'; weekdays: number[]; send_time: string; starts_on: string; ends_on: string | null; is_active: boolean; created_at: string };
 
 const menus: { key: MenuKey; label: string; icon: string }[] = [
   { key: 'dashboard', label: '대시보드', icon: '▦' },
   { key: 'schedules', label: '일정 관리', icon: '▤' },
+  { key: 'announcements', label: '자동 공지', icon: '◷' },
   { key: 'forms', label: 'Google Form 추적', icon: '☷' },
   { key: 'students', label: '수강생 관리', icon: '♙' },
   { key: 'history', label: '발송 내역', icon: '↗' },
 ];
 const pageTitles: Record<MenuKey, string> = {
-  dashboard: '대시보드', schedules: '일정 관리', reminders: '리마인더', forms: 'Google Form 추적', students: '수강생 관리', tracks: '트랙 선택', history: '발송 내역', settings: '설정',
+  dashboard: '대시보드', schedules: '일정 관리', announcements: '자동 공지', reminders: '리마인더', forms: 'Google Form 추적', students: '수강생 관리', tracks: '트랙 선택', history: '발송 내역', settings: '설정',
 };
 
 export default function Home() {
