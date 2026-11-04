@@ -453,7 +453,7 @@ export default function Home() {
             </>}
 
 
-            {active === 'announcements' && <div className="announcement-page">
+            {active === 'announcements' && <div className={`announcement-page ${recurringAnnouncements.length === 0 ? 'announcement-page-empty' : ''}`}>
               <header className="announcement-hero">
                 <div className="announcement-hero-icon">↗</div>
                 <div className="announcement-hero-copy"><span className="announcement-eyebrow">AUTOMATION</span><h2>자동 공지 관리</h2><p>{selectedTrackInfo?.name} {selectedTrackInfo?.cohort} 공지방에 반복 메시지를 등록하고, 정해진 시간에 자동 발송할 수 있어요.</p></div>
