@@ -318,6 +318,35 @@ export default function Home() {
     setSaving(false);
   };
 
+
+  const createRecurringAnnouncement = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const track = tracks.find((item) => item.id === selectedTrack);
+    if (!track || !announcementTitle.trim() || !announcementMessage.trim() || !announcementTime) { setError('공지 이름, 메시지, 발송 시간을 입력해 주세요.'); return; }
+    if (!track.slack_workspace_id || !track.announcement_channel_id) { setError('먼저 트랙 설정에서 Slack 워크스페이스와 공지 채널을 연결해 주세요.'); return; }
+    if ((announcementRepeat === 'weekly' || announcementRepeat === 'custom') && announcementWeekdays.length === 0) { setError('발송할 요일을 하나 이상 선택해 주세요.'); return; }
+    setSaving(true); setError(''); setNotice('');
+    const { data: { user } } = await supabase.auth.getUser();
+    const weekdays = announcementRepeat === 'daily' ? [1,2,3,4,5,6,7] : announcementRepeat === 'weekdays' ? [1,2,3,4,5] : announcementWeekdays;
+    const { data, error: insertError } = await supabase.from('recurring_announcements').insert({ track_id: selectedTrack, title: announcementTitle.trim(), message_template: announcementMessage.trim(), repeat_type: announcementRepeat, weekdays, send_time: announcementTime, created_by: user?.id }).select('id,track_id,title,message_template,repeat_type,weekdays,send_time,starts_on,ends_on,is_active,created_at').single();
+    if (insertError) setError('자동 공지 저장 실패: ' + insertError.message);
+    else { setRecurringAnnouncements((current) => [data as RecurringAnnouncement, ...current]); setAnnouncementTitle(''); setAnnouncementMessage(''); setAnnouncementRepeat('weekdays'); setAnnouncementWeekdays([1,2,3,4,5]); setAnnouncementTime('09:00'); setNotice('자동 공지를 저장했어. 첫 발송은 내일부터 설정한 시간에 실행돼.'); }
+    setSaving(false);
+  };
+
+  const toggleRecurringAnnouncement = async (item: RecurringAnnouncement) => {
+    const { error: updateError } = await supabase.from('recurring_announcements').update({ is_active: !item.is_active, updated_at: new Date().toISOString() }).eq('id', item.id);
+    if (updateError) setError('자동 공지 상태 변경 실패: ' + updateError.message);
+    else { setRecurringAnnouncements((current) => current.map((row) => row.id === item.id ? { ...row, is_active: !row.is_active } : row)); setNotice(item.is_active ? '자동 공지를 일시 중지했어.' : '자동 공지를 다시 활성화했어.'); }
+  };
+
+  const deleteRecurringAnnouncement = async (item: RecurringAnnouncement) => {
+    if (!window.confirm('이 자동 공지를 삭제할까?')) return;
+    const { error: deleteError } = await supabase.from('recurring_announcements').delete().eq('id', item.id);
+    if (deleteError) setError('자동 공지 삭제 실패: ' + deleteError.message);
+    else { setRecurringAnnouncements((current) => current.filter((row) => row.id !== item.id)); setNotice('자동 공지를 삭제했어.'); }
+  };
+
   const createReminder = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const schedule = schedules.find((item) => item.id === reminderSchedule);
