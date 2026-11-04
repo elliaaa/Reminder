@@ -12,7 +12,7 @@ type Reminder = { id: string; schedule_id: string; channel_announcement: boolean
 type SendLog = { id: string; reminder_id: string | null; student_id: string | null; message_type: 'channel' | 'dm' | 'operations'; destination_id: string | null; status: 'sent' | 'failed' | 'skipped'; slack_message_ts: string | null; error_message: string | null; sent_at: string };
 type FormTracking = { id: string; schedule_id: string; form_url: string; google_form_id: string | null; form_title: string | null; response_sheet_id: string | null; name_column: string | null; email_column: string | null; email_auto_collected: boolean; last_synced_at: string | null };
 type FormSubmission = { id: string; form_tracking_id: string; student_id: string | null; responder_name: string | null; responder_email: string | null; submitted_at: string | null; match_status: 'matched' | 'ambiguous' | 'unmatched' | 'excluded' };
-type RecurringAnnouncement = { id: string; track_id: string; title: string; message_template: string; repeat_type: 'daily' | 'weekdays' | 'weekly' | 'custom'; weekdays: number[]; send_time: string; starts_on: string; ends_on: string | null; is_active: boolean; created_at: string };
+type RecurringAnnouncement = { id: string; track_id: string; title: string; message_template: string; repeat_type: 'daily' | 'weekdays' | 'weekly' | 'custom'; weekdays: number[]; send_time: string; starts_on: string; ends_on: string | null; channel_id: string | null; is_active: boolean; created_at: string };
 
 const menus: { key: MenuKey; label: string; icon: string }[] = [
   { key: 'dashboard', label: '대시보드', icon: '▦' },
@@ -50,6 +50,7 @@ export default function Home() {
   const [announcementWeekdays, setAnnouncementWeekdays] = useState<number[]>([1,2,3,4,5]);
   const [announcementTime, setAnnouncementTime] = useState('09:00');
   const [announcementStartDate, setAnnouncementStartDate] = useState(() => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date()));
+  const [announcementChannelId, setAnnouncementChannelId] = useState('');
   const [editingAnnouncementId, setEditingAnnouncementId] = useState<string | null>(null);
   const [showFormSetup, setShowFormSetup] = useState(false);
   const [formScheduleId, setFormScheduleId] = useState('');
@@ -129,7 +130,7 @@ export default function Home() {
     ]);
     if (studentResult.error) setError('교육생 정보를 불러오지 못했습니다: ' + studentResult.error.message); else setStudents((studentResult.data ?? []) as Student[]);
     if (scheduleResult.error) setError('일정 정보를 불러오지 못했습니다: ' + scheduleResult.error.message); else setSchedules((scheduleResult.data ?? []) as Schedule[]);
-    const announcementResult = await supabase.from('recurring_announcements').select('id,track_id,title,message_template,repeat_type,weekdays,send_time,starts_on,ends_on,is_active,created_at').eq('track_id', selectedTrack).order('created_at', { ascending: false });
+    const announcementResult = await supabase.from('recurring_announcements').select('id,track_id,title,message_template,repeat_type,weekdays,send_time,starts_on,ends_on,channel_id,is_active,created_at').eq('track_id', selectedTrack).order('created_at', { ascending: false });
     if (announcementResult.error) setError('자동 공지 정보를 불러오지 못했습니다: ' + announcementResult.error.message); else setRecurringAnnouncements((announcementResult.data ?? []) as RecurringAnnouncement[]);
     const scheduleIds = (scheduleResult.data ?? []).map((item) => item.id);
     const reminderResult = scheduleIds.length ? await supabase.from('reminders').select('id,schedule_id,channel_announcement,direct_message,offset_minutes,message_template,scheduled_for,status,created_at').in('schedule_id', scheduleIds).order('scheduled_for', { ascending: true }) : { data: [], error: null };
@@ -329,6 +330,7 @@ export default function Home() {
     setAnnouncementWeekdays([1,2,3,4,5]);
     setAnnouncementTime('09:00');
     setAnnouncementStartDate(new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date()));
+    setAnnouncementChannelId('');
   };
 
   const editRecurringAnnouncement = (item: RecurringAnnouncement) => {
@@ -339,6 +341,7 @@ export default function Home() {
     setAnnouncementWeekdays(item.weekdays ?? []);
     setAnnouncementTime(item.send_time.slice(0, 5));
     setAnnouncementStartDate(item.starts_on);
+    setAnnouncementChannelId(item.channel_id ?? '');
     setError('');
     setNotice('');
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -348,12 +351,13 @@ export default function Home() {
     event.preventDefault();
     const track = tracks.find((item) => item.id === selectedTrack);
     if (!track || !announcementTitle.trim() || !announcementMessage.trim() || !announcementTime || !announcementStartDate) { setError('공지 이름, 메시지, 시작 날짜, 발송 시간을 입력해 주세요.'); return; }
-    if (!track.slack_workspace_id || !track.announcement_channel_id) { setError('먼저 트랙 설정에서 Slack 워크스페이스와 공지 채널을 연결해 주세요.'); return; }
+    if (!track.slack_workspace_id) { setError('먼저 트랙 설정에서 Slack 워크스페이스를 연결해 주세요.'); return; }
+    if (!announcementChannelId.trim() && !track.announcement_channel_id) { setError('트랙 기본 공지 채널을 연결하거나 공지별 채널 ID를 입력해 주세요.'); return; }
     if ((announcementRepeat === 'weekly' || announcementRepeat === 'custom') && announcementWeekdays.length === 0) { setError('발송할 요일을 하나 이상 선택해 주세요.'); return; }
     setSaving(true); setError(''); setNotice('');
     const { data: { user } } = await supabase.auth.getUser();
     const weekdays = announcementRepeat === 'daily' ? [1,2,3,4,5,6,7] : announcementRepeat === 'weekdays' ? [1,2,3,4,5] : announcementWeekdays;
-    const payload = { title: announcementTitle.trim(), message_template: announcementMessage.trim(), repeat_type: announcementRepeat, weekdays, send_time: announcementTime, starts_on: announcementStartDate, updated_at: new Date().toISOString() };
+    const payload = { title: announcementTitle.trim(), message_template: announcementMessage.trim(), repeat_type: announcementRepeat, weekdays, send_time: announcementTime, starts_on: announcementStartDate, channel_id: announcementChannelId.trim() || null, updated_at: new Date().toISOString() };
     const query = editingAnnouncementId
       ? supabase.from('recurring_announcements').update(payload).eq('id', editingAnnouncementId).eq('track_id', selectedTrack)
       : supabase.from('recurring_announcements').insert({ track_id: selectedTrack, ...payload, created_by: user?.id });
@@ -505,7 +509,8 @@ export default function Home() {
                     <label>발송 시간<input type="time" value={announcementTime} onChange={(event) => setAnnouncementTime(event.target.value)} required /></label>
                   </div>
                   {(announcementRepeat === 'weekly' || announcementRepeat === 'custom') && <div className="announcement-days"><span>발송 요일</span><div className="announcement-day-options">{[{v:1,l:'월'},{v:2,l:'화'},{v:3,l:'수'},{v:4,l:'목'},{v:5,l:'금'},{v:6,l:'토'},{v:7,l:'일'}].map((day) => <label key={day.v} className={announcementWeekdays.includes(day.v) ? 'selected' : ''}><input type="checkbox" checked={announcementWeekdays.includes(day.v)} onChange={(event) => setAnnouncementWeekdays((current) => event.target.checked ? [...current,day.v].sort() : current.filter((value) => value !== day.v))} />{day.l}</label>)}</div></div>}
-                  <label>공지 시작 날짜<input type="date" value={announcementStartDate} onChange={(event) => setAnnouncementStartDate(event.target.value)} required /></label><div className="announcement-form-footer"><p>선택한 날짜부터 발송해요. 시간은 한국 시간(KST) 기준이에요.</p><div style={{display:'flex',gap:8}}>{editingAnnouncementId && <button className="outline-button" type="button" onClick={resetAnnouncementForm}>수정 취소</button>}<button className="primary-button announcement-submit" type="submit" disabled={saving || !selectedTrackInfo?.slack_workspace_id || !selectedTrackInfo.announcement_channel_id}>{saving ? '저장 중...' : editingAnnouncementId ? '공지 수정' : '자동 공지 등록'}</button></div></div>
+                  <label>공지 시작 날짜<input type="date" value={announcementStartDate} onChange={(event) => setAnnouncementStartDate(event.target.value)} required /></label>
+                  <label>Slack 발송 채널 ID <span className="field-hint">비워두면 트랙 기본 공지 채널로 발송돼요.</span><input value={announcementChannelId} onChange={(event) => setAnnouncementChannelId(event.target.value.trim())} placeholder={selectedTrackInfo?.announcement_channel_id || '예: C0123456789'} /></label><div className="announcement-form-footer"><p>선택한 날짜부터 발송해요. 시간은 한국 시간(KST) 기준이에요.</p><div style={{display:'flex',gap:8}}>{editingAnnouncementId && <button className="outline-button" type="button" onClick={resetAnnouncementForm}>수정 취소</button>}<button className="primary-button announcement-submit" type="submit" disabled={saving || !selectedTrackInfo?.slack_workspace_id || (!announcementChannelId.trim() && !selectedTrackInfo.announcement_channel_id)}>{saving ? '저장 중...' : editingAnnouncementId ? '공지 수정' : '자동 공지 등록'}</button></div></div>
                 </form>
               </section>
               <section className="announcement-list-section">
@@ -514,7 +519,7 @@ export default function Home() {
                   const repeatLabel = item.repeat_type === 'daily' ? '매일' : item.repeat_type === 'weekdays' ? '평일' : item.weekdays.map((day) => ['','월','화','수','목','금','토','일'][day]).join(' · ');
                   return <article className="announcement-item-card" key={item.id}>
                     <div className={'announcement-item-icon announcement-item-icon-' + (index % 3)}>{index % 3 === 0 ? '↗' : index % 3 === 1 ? '⌘' : '◷'}</div>
-                    <div className="announcement-item-main"><div className="announcement-item-title-row"><h4>{item.title}</h4><span className={item.is_active ? 'announcement-status active' : 'announcement-status'}>{item.is_active ? '활성' : '일시 중지'}</span></div><p className="announcement-message-preview">{item.message_template}</p><div className="announcement-meta"><span>▦ {repeatLabel}</span><span>◷ {item.send_time.slice(0,5)}</span><span>시작 {item.starts_on}</span><span>◉ {selectedTrackInfo?.name} {selectedTrackInfo?.cohort}</span></div></div>
+                    <div className="announcement-item-main"><div className="announcement-item-title-row"><h4>{item.title}</h4><span className={item.is_active ? 'announcement-status active' : 'announcement-status'}>{item.is_active ? '활성' : '일시 중지'}</span></div><p className="announcement-message-preview">{item.message_template}</p><div className="announcement-meta"><span>▦ {repeatLabel}</span><span>◷ {item.send_time.slice(0,5)}</span><span>시작 {item.starts_on}</span><span>채널 {item.channel_id || selectedTrackInfo?.announcement_channel_id || '미설정'}</span><span>◉ {selectedTrackInfo?.name} {selectedTrackInfo?.cohort}</span></div></div>
                     <div className="announcement-item-actions"><button type="button" className="outline-button" onClick={() => editRecurringAnnouncement(item)}>수정</button><button type="button" className="outline-button" onClick={() => void toggleRecurringAnnouncement(item)}>{item.is_active ? '일시 중지' : '다시 시작'}</button><button type="button" className="announcement-delete" onClick={() => void deleteRecurringAnnouncement(item)}>삭제</button></div>
                   </article>;
                 })}</div> : <div className="announcement-empty panel"><div className="announcement-empty-icon">◷</div><strong>아직 등록된 자동 공지가 없어요</strong><p>반복해서 보내는 안내를 등록하면 이곳에서 한눈에 관리할 수 있어요.</p></div>}
