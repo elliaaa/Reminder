@@ -43,6 +43,12 @@ export default function Home() {
   const [sendLogs, setSendLogs] = useState<SendLog[]>([]);
   const [formTrackings, setFormTrackings] = useState<FormTracking[]>([]);
   const [formSubmissions, setFormSubmissions] = useState<FormSubmission[]>([]);
+  const [recurringAnnouncements, setRecurringAnnouncements] = useState<RecurringAnnouncement[]>([]);
+  const [announcementTitle, setAnnouncementTitle] = useState('');
+  const [announcementMessage, setAnnouncementMessage] = useState('');
+  const [announcementRepeat, setAnnouncementRepeat] = useState<'daily' | 'weekdays' | 'weekly' | 'custom'>('weekdays');
+  const [announcementWeekdays, setAnnouncementWeekdays] = useState<number[]>([1,2,3,4,5]);
+  const [announcementTime, setAnnouncementTime] = useState('09:00');
   const [showFormSetup, setShowFormSetup] = useState(false);
   const [formScheduleId, setFormScheduleId] = useState('');
   const [formUrl, setFormUrl] = useState('');
@@ -112,7 +118,7 @@ export default function Home() {
     const { data: workspaceRows } = await supabase.from('slack_workspaces').select('id,name,announcement_channel_id,operations_channel_id').order('created_at', { ascending: false });
     setWorkspaces((workspaceRows ?? []) as SlackWorkspace[]);
     if (!selectedTrack || !trackList.some((track) => track.id === selectedTrack)) {
-      setStudents([]); setSchedules([]); setReminders([]); setSendLogs([]); setFormTrackings([]); setFormSubmissions([]);
+      setStudents([]); setSchedules([]); setReminders([]); setSendLogs([]); setFormTrackings([]); setFormSubmissions([]); setRecurringAnnouncements([]);
       setLoading(false); return;
     }
     const [studentResult, scheduleResult] = await Promise.all([
@@ -121,6 +127,8 @@ export default function Home() {
     ]);
     if (studentResult.error) setError('교육생 정보를 불러오지 못했습니다: ' + studentResult.error.message); else setStudents((studentResult.data ?? []) as Student[]);
     if (scheduleResult.error) setError('일정 정보를 불러오지 못했습니다: ' + scheduleResult.error.message); else setSchedules((scheduleResult.data ?? []) as Schedule[]);
+    const announcementResult = await supabase.from('recurring_announcements').select('id,track_id,title,message_template,repeat_type,weekdays,send_time,starts_on,ends_on,is_active,created_at').eq('track_id', selectedTrack).order('created_at', { ascending: false });
+    if (announcementResult.error) setError('자동 공지 정보를 불러오지 못했습니다: ' + announcementResult.error.message); else setRecurringAnnouncements((announcementResult.data ?? []) as RecurringAnnouncement[]);
     const scheduleIds = (scheduleResult.data ?? []).map((item) => item.id);
     const reminderResult = scheduleIds.length ? await supabase.from('reminders').select('id,schedule_id,channel_announcement,direct_message,offset_minutes,message_template,scheduled_for,status,created_at').in('schedule_id', scheduleIds).order('scheduled_for', { ascending: true }) : { data: [], error: null };
     if (reminderResult.error) setError('리마인더 정보를 불러오지 못했습니다: ' + reminderResult.error.message); else setReminders((reminderResult.data ?? []) as Reminder[]);
