@@ -265,3 +265,54 @@ h1{font-size:24px;letter-spacing:-.8px;color:#252744}
  .announcement-item-card{align-items:flex-start;gap:12px;padding:15px;flex-wrap:wrap}.announcement-item-icon{width:43px;height:43px;border-radius:13px;font-size:20px}.announcement-item-main{width:calc(100% - 56px);flex:none}.announcement-item-actions{width:100%;justify-content:flex-end;border-top:1px solid #f0f0f6;padding-top:10px}
  .announcement-list-heading{align-items:flex-start}.announcement-list-heading h3{font-size:15px}
 }
+
+
+/* Compact desktop layout: keep announcement setup and list in one viewport */
+@media(min-width:900px){
+ .announcement-page{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start;gap:16px 20px;max-width:none}
+ .announcement-hero{grid-column:1 / -1;gap:14px;padding:0 2px}
+ .announcement-hero-icon{width:48px;height:48px;border-radius:14px;font-size:23px}
+ .announcement-hero-copy h2{font-size:21px}
+ .announcement-hero-copy p{margin-top:4px;font-size:11px}
+ .announcement-hero-count{min-width:72px;padding:8px 12px}
+ .announcement-hero-count strong{font-size:19px}
+ .announcement-hero-count span{font-size:9px}
+ .announcement-tip{display:none}
+ .announcement-create{padding:18px 20px;border-radius:12px}
+ .announcement-section-heading{padding-bottom:12px}
+ .announcement-section-heading h3,.announcement-list-heading h3{font-size:15px}
+ .announcement-section-heading p,.announcement-list-heading p{margin-top:4px;font-size:10px}
+ .announcement-section-icon{width:32px;height:32px}
+ .announcement-form{max-width:none;gap:11px;margin-top:14px}
+ .announcement-form label{gap:5px;font-size:11px}
+ .announcement-form input,.announcement-form select{min-height:36px;padding:7px 10px;font-size:11px}
+ .announcement-form textarea{min-height:78px;height:78px;padding:8px 10px;font-size:11px}
+ .announcement-form-grid{gap:10px}
+ .announcement-form-footer{align-items:center;gap:10px;padding-top:2px}
+ .announcement-form-footer p{font-size:9px}
+ .announcement-submit{min-width:126px;min-height:36px;padding:8px 12px;font-size:11px}
+ .announcement-list-section{gap:10px;min-width:0}
+ .announcement-list-heading{align-items:center}
+ .announcement-list-heading>span{padding:5px 8px;font-size:9px}
+ .announcement-card-list{gap:8px}
+ .announcement-item-card{gap:12px;padding:13px;border-radius:11px}
+ .announcement-item-icon{width:42px;height:42px;border-radius:12px;font-size:19px}
+ .announcement-item-title-row h4{font-size:13px}
+ .announcement-status{padding:4px 7px;font-size:8px}
+ .announcement-message-preview{margin:5px 0 7px;font-size:10px;line-height:1.45;-webkit-line-clamp:1}
+ .announcement-meta{gap:5px}
+ .announcement-meta span{padding:4px 7px;font-size:8px}
+ .announcement-item-actions{gap:3px}
+ .announcement-item-actions .outline-button{padding:6px 8px;font-size:9px}
+ .announcement-delete{padding:6px;font-size:9px}
+ .announcement-empty{min-height:170px}
+}
+@media(min-width:900px) and (max-height:760px){
+ .announcement-page{gap:10px 16px}
+ .announcement-hero-icon{width:40px;height:40px}
+ .announcement-hero-copy h2{font-size:19px}
+ .announcement-create{padding:14px 16px}
+ .announcement-form{gap:8px;margin-top:10px}
+ .announcement-form textarea{min-height:62px;height:62px}
+ .announcement-item-card{padding:10px}
+}
