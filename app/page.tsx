@@ -496,7 +496,7 @@ export default function Home() {
               <div className="announcement-tip"><div className="announcement-tip-icon">✦</div><div><strong>반복되는 안내는 자동 공지로 간편하게</strong><p>입실·퇴실 안내, 코드카타, 정기 공지처럼 매번 보내는 메시지를 미리 등록해 보세요.</p></div></div>
               {(!selectedTrackInfo?.slack_workspace_id || !selectedTrackInfo.announcement_channel_id) && <div className="feedback error-feedback announcement-feedback">이 트랙은 Slack 워크스페이스 또는 공지 채널이 연결되지 않았어요. 트랙 목록에서 먼저 연결해 주세요.</div>}
               <section className="announcement-create panel">
-                <div className="announcement-section-heading"><div><span className="announcement-step">NEW ANNOUNCEMENT</span><h3>새 공지 등록</h3><p>발송할 내용과 반복 일정을 설정해 주세요.</p></div><span className="announcement-section-icon">＋</span></div>
+                <div className="announcement-section-heading"><div><span className="announcement-step">NEW ANNOUNCEMENT</span><h3>새 공지 등록</h3><p>발송할 내용과 반복 일정을 설정해 주세요.</p></div></div>
                 <form className="data-form announcement-form" onSubmit={createRecurringAnnouncement}>
                   <label>공지 이름<input value={announcementTitle} onChange={(event) => setAnnouncementTitle(event.target.value)} placeholder="예: 오전 입실 안내" required /></label>
                   <label>공지 메시지<textarea value={announcementMessage} onChange={(event) => setAnnouncementMessage(event.target.value)} rows={4} placeholder={'안녕하세요! 오늘도 좋은 하루 보내세요.\n오전 9시까지 입실 체크 부탁드립니다.'} required /></label>
