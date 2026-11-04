@@ -511,7 +511,7 @@ export default function Home() {
               </div>}
             </section>}
 
-            {active !== 'dashboard' && active !== 'tracks' && active !== 'students' && active !== 'schedules' && active !== 'history' && active !== 'forms' && <section className="panel section-empty"><div className="empty-state"><div className="empty-icon">{menus.find((m) => m.key === active)?.icon ?? '⚙'}</div><strong>{active === 'settings' ? '연동 및 계정 설정' : `${pageTitles[active]} 준비 중`}</strong><p>{active === 'settings' ? 'Slack, Google 계정과 운영자 권한을 설정할 수 있도록 준비하고 있습니다.' : '이 화면은 다음 단계에서 실제 데이터베이스와 연결할 예정입니다.'}</p></div></section>}
+            {active === 'settings' && <section className="panel section-empty"><div className="empty-state"><div className="empty-icon">{menus.find((m) => m.key === active)?.icon ?? '⚙'}</div><strong>{active === 'settings' ? '연동 및 계정 설정' : `${pageTitles[active]} 준비 중`}</strong><p>{active === 'settings' ? 'Slack, Google 계정과 운영자 권한을 설정할 수 있도록 준비하고 있습니다.' : '이 화면은 다음 단계에서 실제 데이터베이스와 연결할 예정입니다.'}</p></div></section>}
           </>}
         </div>
       </section>
