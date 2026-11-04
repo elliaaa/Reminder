@@ -361,7 +361,7 @@ export default function Home() {
     const query = editingAnnouncementId
       ? supabase.from('recurring_announcements').update(payload).eq('id', editingAnnouncementId).eq('track_id', selectedTrack)
       : supabase.from('recurring_announcements').insert({ track_id: selectedTrack, ...payload, created_by: user?.id });
-    const { data, error: saveError } = await query.select('id,track_id,title,message_template,repeat_type,weekdays,send_time,starts_on,ends_on,is_active,created_at').single();
+    const { data, error: saveError } = await query.select('id,track_id,title,message_template,repeat_type,weekdays,send_time,starts_on,ends_on,channel_id,is_active,created_at').single();
     if (saveError) setError(`자동 공지 ${editingAnnouncementId ? '수정' : '저장'} 실패: ` + saveError.message);
     else {
       setRecurringAnnouncements((current) => editingAnnouncementId ? current.map((item) => item.id === data.id ? data as RecurringAnnouncement : item) : [data as RecurringAnnouncement, ...current]);
