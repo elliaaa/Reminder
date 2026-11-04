@@ -439,6 +439,18 @@ export default function Home() {
     else setStudents((current) => current.map((item) => item.id === student.id ? { ...item, is_active: !item.is_active } : item));
   };
 
+  const deleteStudent = async (student: Student) => {
+    if (!window.confirm(`'${student.name}' 수강생을 삭제할까요? 제출 및 발송 기록은 보존되고 수강생 연결만 해제돼요.`)) return;
+    setError('');
+    const { error: deleteError } = await supabase.from('students').delete().eq('id', student.id).eq('track_id', selectedTrack);
+    if (deleteError) setError('수강생 삭제 실패: ' + deleteError.message);
+    else {
+      setStudents((current) => current.filter((item) => item.id !== student.id));
+      setStudentEmailDrafts((current) => { const next = { ...current }; delete next[student.id]; return next; });
+      setNotice(`'${student.name}' 수강생을 삭제했어.`);
+    }
+  };
+
   const activeStudents = students.filter((student) => student.track_id === selectedTrack && student.is_active);
   const filteredStudents = students.filter((student) => student.track_id === selectedTrack && student.name.includes(search));
   const selectedTrackInfo = tracks.find((track) => track.id === selectedTrack);
@@ -546,7 +558,7 @@ export default function Home() {
             {active === 'students' && <section className="panel tracks-panel">
               <div className="panel-heading"><div><h2>수강생 관리</h2><p>{selectedTrackInfo?.name} {selectedTrackInfo?.cohort} 소속 수강생만 표시합니다.</p></div><div className="track-summary-actions"><span className="count-label">{filteredStudents.length}명</span><button className="primary-button" onClick={() => { setStudentAnnouncementChannel(selectedTrackInfo?.announcement_channel_id || ''); setStudentNames(''); setMappingResult(null); setShowStudentForm(true); }}>＋ 수강생 등록</button></div></div>
               <div className="track-toolbar"><div className="track-search"><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="수강생 검색" /></div></div>
-              {filteredStudents.length ? <div className="student-table-wrap"><table className="student-table"><thead><tr><th>이름</th><th>Slack ID</th><th>활성</th></tr></thead><tbody>{filteredStudents.map((student) => <tr key={student.id}><td><strong>{student.name}</strong></td><td><code>{student.slack_user_id || '—'}</code></td><td><button className={student.is_active ? 'toggle-pill on' : 'toggle-pill'} onClick={() => void toggleStudent(student)}>{student.is_active ? 'ON' : 'OFF'}</button></td></tr>)}</tbody></table></div> : <div className="empty-state"><div className="empty-icon">♙</div><strong>등록된 수강생이 없습니다</strong><p>이 트랙의 수강생을 한 번에 등록해 보세요.</p><button className="primary-button" onClick={() => { setStudentAnnouncementChannel(selectedTrackInfo?.announcement_channel_id || ''); setShowStudentForm(true); }}>첫 수강생 등록하기</button></div>}
+              {filteredStudents.length ? <div className="student-table-wrap"><table className="student-table"><thead><tr><th>이름</th><th>Slack ID</th><th>활성</th><th></th></tr></thead><tbody>{filteredStudents.map((student) => <tr key={student.id}><td><strong>{student.name}</strong></td><td><code>{student.slack_user_id || '—'}</code></td><td><button className={student.is_active ? 'toggle-pill on' : 'toggle-pill'} onClick={() => void toggleStudent(student)}>{student.is_active ? 'ON' : 'OFF'}</button></td><td><button className="outline-button danger-text" onClick={() => void deleteStudent(student)}>삭제</button></td></tr>)}</tbody></table></div> : <div className="empty-state"><div className="empty-icon">♙</div><strong>등록된 수강생이 없습니다</strong><p>이 트랙의 수강생을 한 번에 등록해 보세요.</p><button className="primary-button" onClick={() => { setStudentAnnouncementChannel(selectedTrackInfo?.announcement_channel_id || ''); setShowStudentForm(true); }}>첫 수강생 등록하기</button></div>}
             </section>}
 
             {active === 'forms' && <section className="panel tracks-panel">
