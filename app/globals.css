@@ -322,9 +322,12 @@ h1{font-size:24px;letter-spacing:-.8px;color:#252744}
  .announcement-page-empty .announcement-empty{min-height:48px;padding:7px 12px}
 }
 
-/* 발송 내역은 내용에 맞춰 열 너비를 줄여 불필요한 공백을 방지 */
-.history-table{width:max-content;max-width:100%;table-layout:auto}
-.history-table th,.history-table td{padding:11px 14px}
-.history-table th:nth-child(1),.history-table td:nth-child(1){padding-left:16px}
-.history-table th:nth-child(2),.history-table td:nth-child(2){min-width:150px}
-.history-table th:last-child,.history-table td:last-child{white-space:normal;min-width:130px;max-width:220px}
+/* 발송 내역: 전체 폭은 유지하고 열 너비를 균형 있게 배분 */
+.history-table{width:100%;table-layout:fixed}
+.history-table th,.history-table td{padding:13px 16px}
+.history-table th:nth-child(1),.history-table td:nth-child(1){width:19%}
+.history-table th:nth-child(2),.history-table td:nth-child(2){width:23%}
+.history-table th:nth-child(3),.history-table td:nth-child(3){width:15%}
+.history-table th:nth-child(4),.history-table td:nth-child(4){width:13%}
+.history-table th:nth-child(5),.history-table td:nth-child(5){width:10%}
+.history-table th:nth-child(6),.history-table td:nth-child(6){width:20%;white-space:normal;overflow-wrap:anywhere}
