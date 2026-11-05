@@ -331,3 +331,7 @@ h1{font-size:24px;letter-spacing:-.8px;color:#252744}
 .history-table th:nth-child(4),.history-table td:nth-child(4){width:13%}
 .history-table th:nth-child(5),.history-table td:nth-child(5){width:10%}
 .history-table th:nth-child(6),.history-table td:nth-child(6){width:20%;white-space:normal;overflow-wrap:anywhere}
+
+/* 일정 목록 번호 */
+.schedule-table th:first-child,.schedule-table td:first-child{width:54px;min-width:54px;text-align:center;padding-left:10px;padding-right:10px}
+.schedule-number{display:inline-flex;align-items:center;justify-content:center;width:25px;height:25px;border-radius:8px;background:#f2f1fb;color:#6558b8;font-size:11px;font-weight:700;font-variant-numeric:tabular-nums}
