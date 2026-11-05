@@ -296,7 +296,7 @@ export default function Home() {
           '{폼URL}',
           '',
           '감사합니다.',
-        ].join('\\n');
+        ].join('\n');
         const { data: autoReminder, error: reminderError } = await supabase.from('reminders').insert({
           schedule_id: linkedSchedule.id,
           offset_minutes: 0,
