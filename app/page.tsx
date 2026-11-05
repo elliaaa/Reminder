@@ -285,9 +285,39 @@ export default function Home() {
     }).select('id,schedule_id,form_url,google_form_id,form_title,response_sheet_id,name_column,email_column,email_auto_collected,last_synced_at').single();
     if (insertError) setError('Google Form 등록 실패: ' + insertError.message);
     else {
+      const linkedSchedule = schedules.find((item) => item.id === formScheduleId);
+      if (linkedSchedule?.deadline_at) {
+        const reminderMessage = [
+          '안녕하세요, {이름}님!',
+          '',
+          '아직 제출이 확인되지 않아 안내드립니다.',
+          '「{폼 제목}」 제출 마감은 {마감일}까지입니다.',
+          '아래 링크에서 제출 부탁드립니다.',
+          '{폼URL}',
+          '',
+          '감사합니다.',
+        ].join('\\n');
+        const { data: autoReminder, error: reminderError } = await supabase.from('reminders').insert({
+          schedule_id: linkedSchedule.id,
+          offset_minutes: 0,
+          message_template: reminderMessage,
+          auto_generated: false,
+          scheduled_for: linkedSchedule.deadline_at,
+          channel_announcement: false,
+          direct_message: true,
+          status: 'pending',
+        }).select('id,schedule_id,channel_announcement,direct_message,offset_minutes,message_template,auto_generated,scheduled_for,status,created_at').single();
+        if (reminderError) {
+          setError('Google Form은 등록됐지만 마감 후 DM 예약을 만들지 못했어: ' + reminderError.message);
+        } else {
+          setReminders((current) => [...current, autoReminder as Reminder].sort((a,b) => a.scheduled_for.localeCompare(b.scheduled_for)));
+          setNotice('Google Form 등록 완료! 마감 시각에 제출 여부를 다시 확인하고 미제출 수강생에게만 Slack 개인 DM을 자동 발송하도록 예약했어.');
+        }
+      } else {
+        setNotice('Google Form을 등록했어. 연결된 일정에 마감 일시가 없어 자동 DM을 예약하지 못했어. 일정을 수정해 마감 일시를 설정해 줘.');
+      }
       setFormTrackings((current) => [data as FormTracking, ...current]);
       setShowFormSetup(false); setFormUrl(''); setInspectedForm(null);
-      setNotice('Google Form을 등록했어. 이제 응답 동기화를 실행할 수 있어.');
     }
     setSaving(false);
   };
@@ -673,7 +703,7 @@ export default function Home() {
             {active === 'forms' && <section className="panel tracks-panel">
               <div className="panel-heading"><div><h2>Google Form 제출 추적</h2><p>제출 일정에 Google Form을 연결하고 응답을 동기화해요.</p></div><button className="primary-button" onClick={() => { setFormScheduleId(schedules.find((item) => item.category === 'survey' && !formTrackings.some((form) => form.schedule_id === item.id))?.id || ''); setShowFormSetup(true); }} disabled={!googleConnectedEmail}>＋ Google Form 연결</button></div>
               <div className="notice-box google-account-box"><strong>{googleConnectedEmail ? 'Google 계정 연결됨' : 'Google 계정 미연결'}</strong><p>{googleConnectedEmail ? `연결된 계정: ${googleConnectedEmail} · 이 계정이 소유하거나 접근 권한을 가진 Google Form을 조회할 수 있어요.` : '먼저 개인 Google 계정을 연결해 주세요. 연결 후 실제 Google Form을 불러오고 응답을 테스트할 수 있어요.'}</p><div className="track-summary-actions"><button type="button" className={googleConnectedEmail ? 'outline-button' : 'primary-button'} onClick={() => void connectGoogleAccount()} disabled={googleConnectBusy}>{googleConnectBusy ? '연결 준비 중...' : googleConnectedEmail ? '다른 Google 계정으로 변경' : 'Google 계정 연결'}</button>{googleConnectedEmail && <button type="button" className="outline-button danger-text" onClick={() => void disconnectGoogleAccount()} disabled={googleConnectBusy}>연결 해제</button>}</div></div>
-              {formTrackings.length ? <div className="student-table-wrap"><table className="student-table"><thead><tr><th>폼 제목</th><th>연결 일정</th><th>제출 현황</th><th>최근 동기화</th><th></th></tr></thead><tbody>{formTrackings.map((form) => { const rows = formSubmissions.filter((item) => item.form_tracking_id === form.id); const matchedCount = rows.filter((item) => item.match_status === 'matched').length; const ambiguousCount = rows.filter((item) => item.match_status === 'ambiguous').length; const unmatchedCount = rows.filter((item) => item.match_status === 'unmatched').length; return <tr key={form.id}><td><strong>{form.form_title || 'Google Form'}</strong>{form.response_sheet_id && <div className="form-help"><a href={'https://docs.google.com/spreadsheets/d/' + form.response_sheet_id} target="_blank" rel="noreferrer">응답 시트 열기 ↗</a></div>}</td><td>{schedules.find((item) => item.id === form.schedule_id)?.title || '삭제된 일정'}</td><td>{matchedCount}명 매칭 · {ambiguousCount}건 중복 · {unmatchedCount}건 미매칭</td><td>{formatDateTime(form.last_synced_at)}</td><td><button className="outline-button" onClick={() => void syncGoogleForm(form)} disabled={syncingFormId === form.id}>{syncingFormId === form.id ? '동기화 중...' : '응답 동기화'}</button></td></tr>; })}</tbody></table></div> : <div className="empty-state"><div className="empty-icon">☷</div><strong>연결된 Google Form이 없습니다</strong><p>제출/설문 일정에 Google Form을 연결하면 제출자와 미제출자를 구분할 수 있어요.</p><button className="primary-button" onClick={() => { setFormScheduleId(schedules.find((item) => item.category === 'survey')?.id || ''); setShowFormSetup(true); }} disabled={!googleConnectedEmail}>첫 Google Form 연결하기</button></div>}
+              {formTrackings.length ? <div className="student-table-wrap"><table className="student-table"><thead><tr><th>폼 제목</th><th>연결 일정</th><th>제출 현황</th><th>최근 동기화</th><th></th></tr></thead><tbody>{formTrackings.map((form) => { const rows = formSubmissions.filter((item) => item.form_tracking_id === form.id); const matchedIds = new Set(rows.filter((item) => item.match_status === 'matched' && item.student_id).map((item) => item.student_id)); const submittedStudents = activeStudents.filter((student) => matchedIds.has(student.id)); const missingStudents = activeStudents.filter((student) => !matchedIds.has(student.id)); const ambiguousCount = rows.filter((item) => item.match_status === 'ambiguous').length; const unmatchedCount = rows.filter((item) => item.match_status === 'unmatched').length; const linkedSchedule = schedules.find((item) => item.id === form.schedule_id); return <tr key={form.id}><td><strong>{form.form_title || 'Google Form'}</strong>{form.response_sheet_id && <div className="form-help"><a href={'https://docs.google.com/spreadsheets/d/' + form.response_sheet_id} target="_blank" rel="noreferrer">응답 시트 열기 ↗</a></div>}<details className="form-roster-details"><summary>제출자 / 미제출자 명단 보기</summary><div className="form-roster-columns"><div><strong>제출 완료 · {submittedStudents.length}명</strong><p>{submittedStudents.length ? submittedStudents.map((student) => student.name).join(', ') : '아직 제출자가 없습니다.'}</p></div><div><strong>미제출 · {missingStudents.length}명</strong><p>{missingStudents.length ? missingStudents.map((student) => student.name).join(', ') : '미제출자가 없습니다.'}</p></div></div>{(ambiguousCount > 0 || unmatchedCount > 0) && <p className="form-help">응답 매칭 확인 필요: 중복 {ambiguousCount}건 · 미매칭 {unmatchedCount}건. 명단과 이메일을 확인해 주세요.</p>}</details></td><td>{linkedSchedule?.title || '삭제된 일정'}<div className="form-help">마감: {formatDateTime(linkedSchedule?.deadline_at || null)}</div></td><td><strong>{submittedStudents.length} / {activeStudents.length}명 제출</strong><div className="form-help">미제출 {missingStudents.length}명 · 중복 {ambiguousCount}건 · 미매칭 {unmatchedCount}건</div></td><td>{formatDateTime(form.last_synced_at)}</td><td><button className="outline-button" onClick={() => void syncGoogleForm(form)} disabled={syncingFormId === form.id}>{syncingFormId === form.id ? '동기화 중...' : '응답 동기화'}</button></td></tr>; })}</tbody></table></div> : <div className="empty-state"><div className="empty-icon">☷</div><strong>연결된 Google Form이 없습니다</strong><p>제출/설문 일정에 Google Form을 연결하면 제출자와 미제출자를 구분할 수 있어요.</p><button className="primary-button" onClick={() => { setFormScheduleId(schedules.find((item) => item.category === 'survey')?.id || ''); setShowFormSetup(true); }} disabled={!googleConnectedEmail}>첫 Google Form 연결하기</button></div>}
               {showFormSetup && <div className="form-setup-panel"><div className="notice-box"><strong>Google 계정으로 연결하기</strong><p>개인 Gmail 계정으로 먼저 연결해 테스트할 수 있어요. Google Cloud에서 Google Forms API를 사용 설정하고 OAuth 클라이언트 ID를 만든 다음, Client ID와 Client Secret을 Supabase Edge Function Secrets에 등록해야 해요.</p><p>연결 후에는 이 계정으로 접근 가능한 Google Form을 바로 불러올 수 있어요. 나중에 회사 계정을 받으면 이 화면에서 계정만 변경하면 되고, 기존 일정·제출 매칭 설정은 유지돼요.</p><p><a href="https://console.cloud.google.com/apis/library/forms.googleapis.com" target="_blank" rel="noreferrer">Google Forms API 사용 설정 ↗</a> · <a href="https://console.cloud.google.com/auth/clients" target="_blank" rel="noreferrer">OAuth 클라이언트 만들기 ↗</a></p><p>승인된 리디렉션 URI: <code>https://eofmggyandeafnnpjmor.supabase.co/functions/v1/google-form-oauth</code></p></div><div className="modal-heading"><div><p className="eyebrow">GOOGLE FORMS</p><h2>Google Form 연결</h2></div><button className="icon-button" onClick={() => {setShowFormSetup(false);setInspectedForm(null);}}>×</button></div>
                 <form className="data-form" onSubmit={saveFormTracking}>
                   <label>연결할 제출 일정<select value={formScheduleId} onChange={(event) => setFormScheduleId(event.target.value)} required><option value="">일정 선택</option>{schedules.filter((item) => item.category === 'survey' && !formTrackings.some((form) => form.schedule_id === item.id)).map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}</select></label>
