@@ -335,3 +335,13 @@ h1{font-size:24px;letter-spacing:-.8px;color:#252744}
 /* 일정 목록 번호 */
 .schedule-table th:first-child,.schedule-table td:first-child{width:54px;min-width:54px;text-align:center;padding-left:10px;padding-right:10px}
 .schedule-number{display:inline-flex;align-items:center;justify-content:center;width:25px;height:25px;border-radius:8px;background:#f2f1fb;color:#6558b8;font-size:11px;font-weight:700;font-variant-numeric:tabular-nums}
+
+
+/* Google Form 제출 현황 명단 */
+.form-roster-details{margin-top:9px;font-size:12px;color:#555}
+.form-roster-details summary{cursor:pointer;color:#555;font-weight:600;list-style-position:inside}
+.form-roster-columns{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:10px;min-width:280px}
+.form-roster-columns>div{padding:10px 12px;border:1px solid #ececf1;border-radius:9px;background:#fafafa}
+.form-roster-columns strong{display:block;font-size:11px;color:#333}
+.form-roster-columns p{margin:6px 0 0;line-height:1.6;overflow-wrap:anywhere;color:#666}
+@media(max-width:700px){.form-roster-columns{grid-template-columns:1fr}}
