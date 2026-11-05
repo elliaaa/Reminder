@@ -150,6 +150,24 @@ export default function Home() {
 
   useEffect(() => { void loadData(); }, [loadData]);
 
+  useEffect(() => {
+    const result = new URLSearchParams(window.location.search).get('google_connection');
+    if (!result) return;
+    if (result === 'success') setNotice('Google 계정 연결이 완료됐어.');
+    else {
+      const messages: Record<string, string> = {
+        denied: 'Google 계정 연결이 취소됐어.',
+        config_missing: 'Google OAuth 인증 정보가 설정되지 않았어. Supabase Secrets를 확인해 줘.',
+        token_error: 'Google 인증 토큰을 발급하지 못했어. OAuth 클라이언트 설정을 확인해 줘.',
+        profile_error: 'Google 계정 정보를 확인하지 못했어. 다시 연결해 줘.',
+        refresh_token_missing: 'Google 새로고침 토큰을 받지 못했어. Google 계정 권한을 다시 승인해 줘.',
+        save_error: 'Google 계정 연결 정보를 저장하지 못했어. 잠시 후 다시 시도해 줘.',
+      };
+      setError(messages[result] || 'Google 계정 연결에 실패했어. 다시 시도해 줘.');
+    }
+    window.history.replaceState({}, '', window.location.pathname);
+  }, []);
+
   const createTrack = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!trackName.trim() || !cohort.trim()) return;
