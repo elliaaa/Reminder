@@ -6,7 +6,7 @@ import { createClient } from '@/lib/supabase/client';
 type MenuKey = 'dashboard' | 'schedules' | 'announcements' | 'reminders' | 'forms' | 'students' | 'tracks' | 'history' | 'settings';
 type Track = { id: string; name: string; cohort: string; start_date: string | null; end_date: string | null; announcement_channel_id: string | null; operations_channel_id: string | null; slack_workspace_id: string | null; is_active: boolean; created_at: string };
 type SlackWorkspace = { id: string; name: string; announcement_channel_id: string | null; operations_channel_id: string | null };
-type Student = { id: string; track_id: string; name: string; email: string | null; slack_user_id: string | null; slack_mapping_status: 'unmapped' | 'matched' | 'ambiguous' | 'unmatched' | 'error'; slack_display_name: string | null; slack_mapping_error: string | null; is_active: boolean };
+type Student = { id: string; track_id: string; name: string; email: string | null; team_name: string | null; slack_user_id: string | null; slack_mapping_status: 'unmapped' | 'matched' | 'ambiguous' | 'unmatched' | 'error'; slack_display_name: string | null; slack_mapping_error: string | null; is_active: boolean };
 type ScheduleCategory = 'lecture' | 'operation' | 'project' | 'survey';
 type Schedule = { id: string; track_id: string; title: string; description: string | null; category: ScheduleCategory; starts_at: string | null; deadline_at: string | null; location: string | null; created_at: string };
 type Reminder = { id: string; schedule_id: string; channel_announcement: boolean; direct_message: boolean; offset_minutes: number; message_template: string; auto_generated: boolean; scheduled_for: string; status: 'pending' | 'processing' | 'sent' | 'failed' | 'cancelled'; created_at: string };
@@ -88,6 +88,7 @@ export default function Home() {
   const [mappingBusy, setMappingBusy] = useState(false);
   const [mappingResult, setMappingResult] = useState<any>(null);
   const [studentEmailDrafts, setStudentEmailDrafts] = useState<Record<string,string>>({});
+  const [teamUploadBusy, setTeamUploadBusy] = useState(false);
   const [search, setSearch] = useState('');
 
   const loadData = useCallback(async () => {
@@ -589,6 +590,19 @@ export default function Home() {
     else { setSchedules((current) => current.filter((item) => item.id !== schedule.id)); setNotice('일정을 삭제했어.'); }
   };
 
+  const uploadTeamExcel = async (file: File) => {
+    if (!selectedTrack) return;
+    if (!/\\.xlsx?$/i.test(file.name)) { setError('Excel 파일(.xlsx 또는 .xls)만 업로드할 수 있어.'); return; }
+    setTeamUploadBusy(true); setError(''); setNotice('');
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer()); let binary = ''; const chunkSize = 0x8000;
+      for (let i = 0; i < bytes.length; i += chunkSize) binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+      const { data, error: invokeError } = await supabase.functions.invoke('import-team-roster', { body: { track_id: selectedTrack, file_base64: btoa(binary) } });
+      if (invokeError || data?.error) { const detail = Array.isArray(data?.details) ? '\\n' + data.details.join('\\n') : ''; throw new Error((data?.error || invokeError?.message || '팀 정보 업로드 실패') + detail); }
+      setNotice('팀 정보 업로드 완료: 수강생 ' + data.updated + '명 · ' + data.teams + '개 팀'); await loadData();
+    } catch (e) { setError(e instanceof Error ? e.message : '팀 정보 업로드에 실패했어.'); } finally { setTeamUploadBusy(false); }
+  };
+
   const saveStudentEmail = async (student: Student) => {
     const email = (studentEmailDrafts[student.id] ?? student.email ?? '').trim();
     const { error: e } = await supabase.from('students').update({ email: email || null, updated_at: new Date().toISOString() }).eq('id', student.id);
@@ -750,8 +764,8 @@ export default function Home() {
 
             {active === 'students' && <section className="panel tracks-panel">
               <div className="panel-heading"><div><h2>수강생 관리</h2><p>{selectedTrackInfo?.name} {selectedTrackInfo?.cohort} 소속 수강생만 표시합니다.</p></div><div className="track-summary-actions"><span className="count-label">{filteredStudents.length}명</span><button className="primary-button" onClick={() => { setStudentAnnouncementChannel(selectedTrackInfo?.announcement_channel_id || ''); setStudentNames(''); setMappingResult(null); setShowStudentForm(true); }}>＋ 수강생 등록</button></div></div>
-              <div className="track-toolbar"><div className="track-search"><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="수강생 검색" /></div></div>
-              {filteredStudents.length ? <div className="student-table-wrap"><table className="student-table"><thead><tr><th>이름</th><th>Slack ID</th><th>활성</th><th></th></tr></thead><tbody>{filteredStudents.map((student) => <tr key={student.id}><td><strong>{student.name}</strong></td><td><code>{student.slack_user_id || '—'}</code></td><td><button className={student.is_active ? 'toggle-pill on' : 'toggle-pill'} onClick={() => void toggleStudent(student)}>{student.is_active ? 'ON' : 'OFF'}</button></td><td><button className="outline-button danger-text" onClick={() => void deleteStudent(student)}>삭제</button></td></tr>)}</tbody></table></div> : <div className="empty-state"><div className="empty-icon">♙</div><strong>등록된 수강생이 없습니다</strong><p>이 트랙의 수강생을 한 번에 등록해 보세요.</p><button className="primary-button" onClick={() => { setStudentAnnouncementChannel(selectedTrackInfo?.announcement_channel_id || ''); setShowStudentForm(true); }}>첫 수강생 등록하기</button></div>}
+              <div className="track-toolbar"><div className="track-search"><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="수강생 검색" /></div><label className="outline-button" style={{cursor:"pointer"}}>{teamUploadBusy ? "엑셀 반영 중..." : "팀 정보 엑셀 업로드"}<input type="file" accept=".xlsx,.xls" disabled={teamUploadBusy} onChange={(event) => { const file = event.target.files?.[0]; if (file) void uploadTeamExcel(file); event.currentTarget.value=""; }} style={{display:"none"}} /></label></div><p className="form-help">엑셀 첫 번째 시트의 첫 행에 '이름', '팀명' 열을 넣어 주세요. 동명이인이 있으면 '이메일' 열도 추가해 주세요. 기존 수강생의 팀 정보만 갱신하며, 수강생 명단은 추가·삭제하지 않습니다.</p>
+              {filteredStudents.length ? <div className="student-table-wrap"><table className="student-table"><thead><tr><th>이름</th><th>팀</th><th>Slack ID</th><th>활성</th><th></th></tr></thead><tbody>{filteredStudents.map((student) => <tr key={student.id}><td><strong>{student.name}</strong></td><td>{student.team_name || '미배정'}</td><td><code>{student.slack_user_id || '—'}</code></td><td><button className={student.is_active ? 'toggle-pill on' : 'toggle-pill'} onClick={() => void toggleStudent(student)}>{student.is_active ? 'ON' : 'OFF'}</button></td><td><button className="outline-button danger-text" onClick={() => void deleteStudent(student)}>삭제</button></td></tr>)}</tbody></table></div> : <div className="empty-state"><div className="empty-icon">♙</div><strong>등록된 수강생이 없습니다</strong><p>이 트랙의 수강생을 한 번에 등록해 보세요.</p><button className="primary-button" onClick={() => { setStudentAnnouncementChannel(selectedTrackInfo?.announcement_channel_id || ''); setShowStudentForm(true); }}>첫 수강생 등록하기</button></div>}
             </section>}
 
             {active === 'forms' && <section className="panel tracks-panel">
