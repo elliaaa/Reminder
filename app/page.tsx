@@ -6,13 +6,26 @@ import { createClient } from '@/lib/supabase/client';
 type MenuKey = 'dashboard' | 'schedules' | 'announcements' | 'reminders' | 'forms' | 'students' | 'tracks' | 'history' | 'settings';
 type Track = { id: string; name: string; cohort: string; start_date: string | null; end_date: string | null; announcement_channel_id: string | null; operations_channel_id: string | null; slack_workspace_id: string | null; is_active: boolean; created_at: string };
 type SlackWorkspace = { id: string; name: string; announcement_channel_id: string | null; operations_channel_id: string | null };
-type Student = { id: string; track_id: string; name: string; email: string | null; team_name: string | null; team_name: string | null; slack_user_id: string | null; slack_mapping_status: 'unmapped' | 'matched' | 'ambiguous' | 'unmatched' | 'error'; slack_display_name: string | null; slack_mapping_error: string | null; is_active: boolean };
+type Student = { id: string; track_id: string; name: string; email: string | null; team_name: string | null; slack_user_id: string | null; slack_mapping_status: 'unmapped' | 'matched' | 'ambiguous' | 'unmatched' | 'error'; slack_display_name: string | null; slack_mapping_error: string | null; is_active: boolean };
 type ScheduleCategory = 'lecture' | 'operation' | 'project' | 'survey';
 type Schedule = { id: string; track_id: string; title: string; description: string | null; category: ScheduleCategory; starts_at: string | null; deadline_at: string | null; location: string | null; created_at: string };
 type Reminder = { id: string; schedule_id: string; channel_announcement: boolean; direct_message: boolean; offset_minutes: number; message_template: string; auto_generated: boolean; scheduled_for: string; status: 'pending' | 'processing' | 'sent' | 'failed' | 'cancelled'; created_at: string };
 type SendLog = { id: string; reminder_id: string | null; student_id: string | null; message_type: 'channel' | 'dm' | 'operations'; destination_id: string | null; status: 'sent' | 'failed' | 'skipped'; slack_message_ts: string | null; error_message: string | null; sent_at: string };
-type FormTracking = { id: string; schedule_id: string; form_url: string; google_form_id: string | null; form_title: string | null; response_sheet_id: string | null; name_column: string | null; email_column: string | null; email_auto_collected: boolean; last_synced_at: string | null };
-type FormSubmission = { id: string; form_tracking_id: string; student_id: string | null; responder_name: string | null; responder_email: string | null; submitted_at: string | null; match_status: 'matched' | 'ambiguous' | 'unmatched' | 'excluded' };
+type FormSubmissionMode = 'individual' | 'team';
+type FormQuestion = { id: string; title: string; type: string };
+type FormTracking = { id: string; schedule_id: string; form_url: string; google_form_id: string | null; form_title: string | null; response_sheet_id: string | null; name_column: string | null; email_column: string | null; email_auto_collected: boolean; submission_mode: FormSubmissionMode; team_count: number | null; team_question_id: string | null; team_question_title: string | null; last_synced_at: string | null };
+type FormSubmission = { id: string; form_tracking_id: string; student_id: string | null; responder_name: string | null; responder_email: string | null; submitted_at: string | null; match_status: 'matched' | 'ambiguous' | 'unmatched' | 'excluded'; raw_response: any };
+
+function responseTeamNumber(submission: FormSubmission, questionId: string | null): number | null {
+  if (!questionId) return null;
+  const answers = submission.raw_response?.answers?.[questionId]?.textAnswers?.answers;
+  if (!Array.isArray(answers) || answers.length === 0) return null;
+  const value = answers.map((answer: any) => String(answer.value ?? '')).join(' ').normalize('NFKC').replace(/\\s+/g, '').trim();
+  const match = value.match(/^(\\d+)(?:조|팀)?$/i);
+  if (!match) return null;
+  const number = Number(match[1]);
+  return Number.isSafeInteger(number) && number > 0 ? number : null;
+}
 type RecurringAnnouncement = { id: string; track_id: string; title: string; message_template: string; repeat_type: 'daily' | 'weekdays' | 'weekly' | 'custom'; weekdays: number[]; send_time: string; starts_on: string; ends_on: string | null; channel_id: string | null; is_active: boolean; created_at: string };
 
 const menus: { key: MenuKey; label: string; icon: string }[] = [
@@ -57,6 +70,12 @@ export default function Home() {
   const [editingFormId, setEditingFormId] = useState<string | null>(null);
   const [formScheduleId, setFormScheduleId] = useState('');
   const [formUrl, setFormUrl] = useState('');
+  const [formSubmissionMode, setFormSubmissionMode] = useState<FormSubmissionMode>('individual');
+  const [formTeamCount, setFormTeamCount] = useState('');
+  const [formTeamQuestionId, setFormTeamQuestionId] = useState('');
+  const [formQuestions, setFormQuestions] = useState<FormQuestion[]>([]);
+  const [formQuestionsLoading, setFormQuestionsLoading] = useState(false);
+  const [formQuestionsLoadedFor, setFormQuestionsLoadedFor] = useState('');
   const [googleConnectedEmail, setGoogleConnectedEmail] = useState('');
   const [googleConnectBusy, setGoogleConnectBusy] = useState(false);
   const [syncingFormId, setSyncingFormId] = useState('');
@@ -88,7 +107,6 @@ export default function Home() {
   const [mappingBusy, setMappingBusy] = useState(false);
   const [mappingResult, setMappingResult] = useState<any>(null);
   const [studentEmailDrafts, setStudentEmailDrafts] = useState<Record<string,string>>({});
-  const [teamUploadBusy, setTeamUploadBusy] = useState(false);
   const [teamUploadBusy, setTeamUploadBusy] = useState(false);
   const [search, setSearch] = useState('');
 
@@ -137,10 +155,10 @@ export default function Home() {
     const reminderResult = scheduleIds.length ? await supabase.from('reminders').select('id,schedule_id,channel_announcement,direct_message,offset_minutes,message_template,auto_generated,scheduled_for,status,created_at').in('schedule_id', scheduleIds).order('scheduled_for', { ascending: true }) : { data: [], error: null };
     if (reminderResult.error) setError('리마인더 정보를 불러오지 못했습니다: ' + reminderResult.error.message); else setReminders((reminderResult.data ?? []) as Reminder[]);
     const reminderIds = (reminderResult.data ?? []).map((item) => item.id);
-    const formResult = scheduleIds.length ? await supabase.from('form_trackings').select('id,schedule_id,form_url,google_form_id,form_title,response_sheet_id,name_column,email_column,email_auto_collected,last_synced_at').in('schedule_id', scheduleIds).order('created_at', { ascending: false }) : { data: [], error: null };
+    const formResult = scheduleIds.length ? await supabase.from('form_trackings').select('id,schedule_id,form_url,google_form_id,form_title,response_sheet_id,name_column,email_column,email_auto_collected,submission_mode,team_count,team_question_id,team_question_title,last_synced_at').in('schedule_id', scheduleIds).order('created_at', { ascending: false }) : { data: [], error: null };
     if (formResult.error) setError('Google Form 설정을 불러오지 못했습니다: ' + formResult.error.message); else setFormTrackings((formResult.data ?? []) as FormTracking[]);
     const formIds = (formResult.data ?? []).map((item) => item.id);
-    const submissionResult = formIds.length ? await supabase.from('form_submissions').select('id,form_tracking_id,student_id,responder_name,responder_email,submitted_at,match_status').in('form_tracking_id', formIds).order('submitted_at', { ascending: false }).limit(5000) : { data: [], error: null };
+    const submissionResult = formIds.length ? await supabase.from('form_submissions').select('id,form_tracking_id,student_id,responder_name,responder_email,submitted_at,match_status,raw_response').in('form_tracking_id', formIds).order('submitted_at', { ascending: false }).limit(5000) : { data: [], error: null };
     if (submissionResult.error) setError('제출 현황을 불러오지 못했습니다: ' + submissionResult.error.message); else setFormSubmissions((submissionResult.data ?? []) as FormSubmission[]);
     const logResult = reminderIds.length ? await supabase.from('send_logs').select('id,reminder_id,student_id,message_type,destination_id,status,slack_message_ts,error_message,sent_at').in('reminder_id', reminderIds).order('sent_at', { ascending: false }).limit(200) : { data: [], error: null };
     if (logResult.error) setError('발송 내역을 불러오지 못했습니다: ' + logResult.error.message); else setSendLogs((logResult.data ?? []) as SendLog[]);
@@ -255,11 +273,47 @@ export default function Home() {
     setSaving(false);
   };
 
+  const loadFormQuestions = async (targetUrl = formUrl) => {
+    if (!targetUrl.trim()) { setError('먼저 Google Form 링크를 입력해 주세요.'); return; }
+    setFormQuestionsLoading(true); setError('');
+    const { data, error: inspectError } = await supabase.functions.invoke('google-form-tracking', {
+      body: { action: 'inspect', form_url: targetUrl.trim() },
+    });
+    if (inspectError || data?.error) {
+      setFormQuestions([]);
+      setFormQuestionsLoadedFor('');
+      setError(data?.error || inspectError?.message || 'Google Form 질문을 불러오지 못했습니다.');
+    } else {
+      setFormQuestions((data.questions || []) as FormQuestion[]);
+      setFormQuestionsLoadedFor(targetUrl.trim());
+      setNotice('Google Form 질문을 불러왔어. 제출 기준에 맞는 질문을 선택해 줘.');
+    }
+    setFormQuestionsLoading(false);
+  };
+
+  const openNewFormSetup = () => {
+    setEditingFormId(null);
+    setFormScheduleId(schedules.find((item) => item.category === 'survey' && !formTrackings.some((form) => form.schedule_id === item.id))?.id || '');
+    setFormUrl('');
+    setFormSubmissionMode('individual');
+    setFormTeamCount('');
+    setFormTeamQuestionId('');
+    setFormQuestions([]);
+    setFormQuestionsLoadedFor('');
+    setError(''); setNotice(''); setShowFormSetup(true);
+  };
+
   const openFormEditor = (form: FormTracking) => {
     setEditingFormId(form.id);
     setFormScheduleId(form.schedule_id);
     setFormUrl(form.form_url);
+    setFormSubmissionMode(form.submission_mode || 'individual');
+    setFormTeamCount(form.team_count ? String(form.team_count) : '');
+    setFormTeamQuestionId(form.team_question_id || '');
+    setFormQuestions([]);
+    setFormQuestionsLoadedFor('');
     setError(''); setNotice(''); setShowFormSetup(true);
+    void loadFormQuestions(form.form_url);
   };
 
   const deleteFormTracking = async (form: FormTracking) => {
@@ -291,6 +345,19 @@ export default function Home() {
   const saveFormTracking = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!formScheduleId || !formUrl.trim()) { setError('연결할 일정과 Google Form 링크를 입력해 주세요.'); return; }
+
+    const parsedTeamCount = formSubmissionMode === 'team' ? Number(formTeamCount) : null;
+    if (formSubmissionMode === 'team') {
+      if (!Number.isInteger(parsedTeamCount) || !parsedTeamCount || parsedTeamCount < 1 || parsedTeamCount > 300) {
+        setError('전체 조 수를 1개 이상 300개 이하의 숫자로 입력해 주세요.');
+        return;
+      }
+      if (!formTeamQuestionId) {
+        setError('Google Form의 조/팀 구분 질문을 선택해 주세요.');
+        return;
+      }
+    }
+
     setSaving(true); setError(''); setNotice('');
     const { data: inspected, error: inspectError } = await supabase.functions.invoke('google-form-tracking', {
       body: { action: 'inspect', form_url: formUrl.trim() },
@@ -300,11 +367,16 @@ export default function Home() {
       setSaving(false); return;
     }
 
-    const questions = (inspected.questions || []) as {id:string;title:string;type:string}[];
+    const questions = (inspected.questions || []) as FormQuestion[];
     const nameQuestion = questions.find((q) => /이름|성명|성함|수강생|참여자|신청자|응답자|name/i.test(q.title));
     const emailQuestion = questions.find((q) => /이메일|전자.?우편|email/i.test(q.title));
     const emailAuto = Boolean(inspected.email_auto_collected);
-    if (!emailAuto && !emailQuestion && !nameQuestion) {
+    const teamQuestion = questions.find((q) => q.id === formTeamQuestionId);
+    if (formSubmissionMode === 'team' && !teamQuestion) {
+      setError('선택한 조/팀 구분 질문을 현재 Google Form에서 찾지 못했어. 질문을 다시 불러온 뒤 선택해 줘.');
+      setSaving(false); return;
+    }
+    if (formSubmissionMode === 'individual' && !emailAuto && !emailQuestion && !nameQuestion) {
       setError('폼은 확인했지만 수강생을 대조할 이름 또는 이메일 질문을 자동으로 찾지 못했어. 질문 제목을 “이름” 또는 “이메일”로 설정한 뒤 다시 연결해 줘.');
       setSaving(false); return;
     }
@@ -318,7 +390,13 @@ export default function Home() {
       name_column: nameQuestion?.id || null,
       email_column: emailAuto ? null : (emailQuestion?.id || null),
       email_auto_collected: emailAuto,
+      submission_mode: formSubmissionMode,
+      team_count: formSubmissionMode === 'team' ? parsedTeamCount : null,
+      team_question_id: formSubmissionMode === 'team' ? teamQuestion?.id || null : null,
+      team_question_title: formSubmissionMode === 'team' ? teamQuestion?.title || null : null,
     };
+    const wasEditing = Boolean(editingFormId);
+    const previousForm = editingFormId ? formTrackings.find((item) => item.id === editingFormId) : null;
     let savedId = editingFormId;
     if (editingFormId) {
       const { error: updateError } = await supabase.from('form_trackings').update(values).eq('id', editingFormId);
@@ -326,15 +404,9 @@ export default function Home() {
         setError('Google Form 수정 실패: ' + updateError.message);
         setSaving(false); return;
       }
-      if (formScheduleId !== formTrackings.find((item) => item.id === editingFormId)?.schedule_id) {
-        const { error: oldReminderError } = await supabase.from('reminders').update({ status: 'cancelled' })
-          .eq('schedule_id', formTrackings.find((item) => item.id === editingFormId)?.schedule_id || '')
-          .eq('status', 'pending').eq('auto_generated', false).eq('direct_message', true);
-        if (oldReminderError) setNotice('폼은 수정했지만 이전 일정의 DM 예약 취소에 실패했어: ' + oldReminderError.message);
-      }
     } else {
       const { data, error: insertError } = await supabase.from('form_trackings').insert(values)
-        .select('id,schedule_id,form_url,google_form_id,form_title,response_sheet_id,name_column,email_column,email_auto_collected,last_synced_at').single();
+        .select('id,schedule_id,form_url,google_form_id,form_title,response_sheet_id,name_column,email_column,email_auto_collected,submission_mode,team_count,team_question_id,team_question_title,last_synced_at').single();
       if (insertError || !data) {
         setError('Google Form 등록 실패: ' + (insertError?.message || '저장 결과를 확인하지 못했습니다.'));
         setSaving(false); return;
@@ -342,16 +414,31 @@ export default function Home() {
       savedId = data.id;
     }
 
+    if (previousForm && previousForm.schedule_id !== formScheduleId) {
+      const { error: oldReminderError } = await supabase.from('reminders').update({ status: 'cancelled' })
+        .eq('schedule_id', previousForm.schedule_id).eq('status', 'pending').eq('auto_generated', false)
+        .eq('direct_message', true).ilike('message_template', '%{폼URL}%');
+      if (oldReminderError) setNotice('폼은 수정했지만 이전 일정의 폼 DM 예약을 취소하지 못했어: ' + oldReminderError.message);
+    }
+
     const linkedSchedule = schedules.find((item) => item.id === formScheduleId);
-    if (linkedSchedule?.deadline_at) {
+    if (formSubmissionMode === 'team') {
+      if (linkedSchedule) {
+        const { error: cancelError } = await supabase.from('reminders').update({ status: 'cancelled' })
+          .eq('schedule_id', linkedSchedule.id).eq('status', 'pending').eq('auto_generated', false)
+          .eq('direct_message', true).ilike('message_template', '%{폼URL}%');
+        if (cancelError) setNotice('팀별 제출 설정은 저장했지만 기존 폼 DM 예약을 취소하지 못했어: ' + cancelError.message);
+      }
+    } else if (linkedSchedule?.deadline_at) {
       const reminderMessage = [
         '안녕하세요, {이름}님!', '',
         '아직 제출이 확인되지 않아 안내드립니다.',
         '「{폼 제목}」 제출 마감은 {마감일}까지입니다.',
         '아래 링크에서 제출 부탁드립니다.', '{폼URL}', '', '감사합니다.',
-      ].join('\n');
+      ].join('\\n');
       const { data: existingReminder } = await supabase.from('reminders').select('id')
-        .eq('schedule_id', linkedSchedule.id).eq('status', 'pending').eq('auto_generated', false).eq('direct_message', true).limit(1).maybeSingle();
+        .eq('schedule_id', linkedSchedule.id).eq('status', 'pending').eq('auto_generated', false).eq('direct_message', true)
+        .ilike('message_template', '%{폼URL}%').limit(1).maybeSingle();
       if (existingReminder?.id) {
         await supabase.from('reminders').update({ scheduled_for: linkedSchedule.deadline_at, message_template: reminderMessage })
           .eq('id', existingReminder.id);
@@ -373,12 +460,18 @@ export default function Home() {
     if (syncError || syncData?.error) {
       setError('폼 정보는 저장했지만 제출 현황 동기화에 실패했어: ' + (syncData?.error || syncError?.message || '알 수 없는 오류'));
     } else {
-      setNotice((current) => (editingFormId ? 'Google Form 정보 수정 및 제출 현황 갱신 완료. ' : 'Google Form 연결 및 제출 현황 동기화 완료. ') + (syncData?.message || '') + (current ? ' ' + current : ''));
+      const modeLabel = formSubmissionMode === 'team' ? '팀별 제출 설정 및 조별 현황 동기화 완료. ' : '개인별 제출 추적 설정 및 동기화 완료. ';
+      setNotice(modeLabel + (syncData?.message || '') + (wasEditing ? '' : '') + (notice ? ' ' + notice : ''));
     }
+    setFormQuestions([]);
+    setFormQuestionsLoadedFor('');
+    setFormTeamQuestionId('');
+    setFormTeamCount('');
+    setFormSubmissionMode('individual');
     setSaving(false);
   };
 
-  const syncGoogleForm = async (tracking: FormTracking) => {
+    const syncGoogleForm = async (tracking: FormTracking) => {
     setSyncingFormId(tracking.id); setError(''); setNotice('');
     const { data, error: invokeError } = await supabase.functions.invoke('google-form-tracking', { body: { action: 'sync', form_tracking_id: tracking.id } });
     if (invokeError || data?.error) setError(data?.error || invokeError?.message || '응답 동기화에 실패했습니다.');
@@ -598,19 +691,6 @@ export default function Home() {
     try {
       const bytes = new Uint8Array(await file.arrayBuffer()); let binary = ''; const chunkSize = 0x8000;
       for (let i = 0; i < bytes.length; i += chunkSize) binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
-      const { data, error: invokeError } = await supabase.functions.invoke('import-team-roster', { body: { track_id: selectedTrack, file_base64: btoa(binary) } });
-      if (invokeError || data?.error) { const detail = Array.isArray(data?.details) ? '\\n' + data.details.join('\\n') : ''; throw new Error((data?.error || invokeError?.message || '팀 정보 업로드 실패') + detail); }
-      setNotice('팀 정보 업로드 완료: 수강생 ' + data.updated + '명 · ' + data.teams + '개 팀'); await loadData();
-    } catch (e) { setError(e instanceof Error ? e.message : '팀 정보 업로드에 실패했어.'); } finally { setTeamUploadBusy(false); }
-  };
-
-  const uploadTeamExcel = async (file: File) => {
-    if (!selectedTrack) return;
-    if (!/\\.xlsx?$/i.test(file.name)) { setError('Excel 파일(.xlsx 또는 .xls)만 업로드할 수 있어.'); return; }
-    setTeamUploadBusy(true); setError(''); setNotice('');
-    try {
-      const bytes = new Uint8Array(await file.arrayBuffer()); let binary = ''; const chunkSize = 0x8000;
-      for (let i = 0; i < bytes.length; i += chunkSize) binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
       const result = await supabase.functions.invoke('import-team-roster', { body: { track_id: selectedTrack, file_base64: btoa(binary) } });
       if (result.error || result.data?.error) throw new Error(result.data?.error || result.error?.message || '팀 정보 업로드 실패');
       setNotice('팀 정보 업로드 완료: 수강생 ' + result.data.updated + '명 · ' + result.data.teams + '개 팀'); await loadData();
@@ -785,7 +865,7 @@ export default function Home() {
             {active === 'forms' && <section className="panel tracks-panel">
               <div className="panel-heading">
                 <div><h2>Google Form 제출 추적</h2><p>연결된 폼별 제출자와 미제출자를 확인하고 응답 시트를 바로 열 수 있어요.</p></div>
-                <button className="primary-button" onClick={() => { setFormScheduleId(schedules.find((item) => item.category === 'survey' && !formTrackings.some((form) => form.schedule_id === item.id))?.id || ''); setEditingFormId(null); setFormUrl(''); setShowFormSetup(true); }} disabled={!googleConnectedEmail}>＋ Google Form 연결</button>
+                <button className="primary-button" onClick={openNewFormSetup} disabled={!googleConnectedEmail}>＋ Google Form 연결</button>
               </div>
               {formTrackings.length ? <div className="form-tracking-list">
                 {formTrackings.map((form) => {
@@ -795,6 +875,18 @@ export default function Home() {
                   const missingStudents = activeStudents.filter((student) => !matchedIds.has(student.id));
                   const ambiguousCount = rows.filter((item) => item.match_status === 'ambiguous').length;
                   const unmatchedCount = rows.filter((item) => item.match_status === 'unmatched').length;
+                  const teamCount = form.team_count || 0;
+                  const submittedTeamSet = new Set<number>();
+                  let unknownTeamResponseCount = 0;
+                  if (form.submission_mode === 'team' && form.team_question_id) {
+                    rows.forEach((row) => {
+                      const teamNumber = responseTeamNumber(row, form.team_question_id);
+                      if (teamNumber && teamNumber <= teamCount) submittedTeamSet.add(teamNumber);
+                      else unknownTeamResponseCount++;
+                    });
+                  }
+                  const submittedTeams = Array.from({ length: teamCount }, (_, index) => index + 1).filter((team) => submittedTeamSet.has(team));
+                  const missingTeams = Array.from({ length: teamCount }, (_, index) => index + 1).filter((team) => !submittedTeamSet.has(team));
                   const linkedSchedule = schedules.find((item) => item.id === form.schedule_id);
                   return <article className="form-tracking-card" key={form.id}>
                     <div className="form-tracking-card-heading">
@@ -813,41 +905,82 @@ export default function Home() {
                         <button className="outline-button danger-button" onClick={() => void deleteFormTracking(form)} disabled={saving}>삭제</button>
                       </div>
                     </div>
-                    <div className="form-tracking-meta">
-                      <span>전체 <strong>{activeStudents.length}명</strong></span>
-                      <span>제출 완료 <strong className="form-count-submitted">{submittedStudents.length}명</strong></span>
-                      <span>미제출 <strong className="form-count-missing">{missingStudents.length}명</strong></span>
-                      <span>제출률 <strong>{activeStudents.length ? Math.round(submittedStudents.length / activeStudents.length * 100) : 0}%</strong></span>
-                      <small>최근 동기화 {form.last_synced_at ? formatDateTime(form.last_synced_at) : '기록 없음'}</small>
-                    </div>
-                    <div className="form-roster-columns">
-                      <div className="form-roster-box">
-                        <div className="form-roster-box-heading"><strong>제출자</strong><span>{submittedStudents.length}명</span></div>
-                        {submittedStudents.length
-                          ? <div className="form-roster-name-list">{submittedStudents.map((student) => <span key={student.id}>{student.name}</span>)}</div>
-                          : <p className="form-roster-empty-text">아직 제출한 수강생이 없습니다.</p>}
+                    {form.submission_mode === 'team' ? <>
+                      <div className="form-tracking-meta">
+                        <span>전체 조 <strong>{teamCount}개</strong></span>
+                        <span>제출 완료 <strong className="form-count-submitted">{submittedTeams.length}개 조</strong></span>
+                        <span>미제출 <strong className="form-count-missing">{missingTeams.length}개 조</strong></span>
+                        <span>제출률 <strong>{teamCount ? Math.round(submittedTeams.length / teamCount * 100) : 0}%</strong></span>
+                        <small>최근 동기화 {form.last_synced_at ? formatDateTime(form.last_synced_at) : '기록 없음'}</small>
                       </div>
-                      <div className="form-roster-box">
-                        <div className="form-roster-box-heading"><strong>미제출자</strong><span>{missingStudents.length}명</span></div>
-                        {missingStudents.length
-                          ? <div className="form-roster-name-list">{missingStudents.map((student) => <span key={student.id}>{student.name}</span>)}</div>
-                          : <p className="form-roster-empty-text">미제출자가 없습니다.</p>}
+                      <div className="form-roster-columns">
+                        <div className="form-roster-box">
+                          <div className="form-roster-box-heading"><strong>제출 완료 조</strong><span>{submittedTeams.length}개 조</span></div>
+                          {submittedTeams.length
+                            ? <div className="form-roster-name-list">{submittedTeams.map((team) => <span key={team}>{team}조</span>)}</div>
+                            : <p className="form-roster-empty-text">아직 제출한 조가 없습니다.</p>}
+                        </div>
+                        <div className="form-roster-box">
+                          <div className="form-roster-box-heading"><strong>미제출 조</strong><span>{missingTeams.length}개 조</span></div>
+                          {missingTeams.length
+                            ? <div className="form-roster-name-list">{missingTeams.map((team) => <span key={team}>{team}조</span>)}</div>
+                            : <p className="form-roster-empty-text">모든 조가 제출을 완료했습니다.</p>}
+                        </div>
+                      </div>
+                      <p className="form-help">조별 제출 현황만 집계합니다. 미제출 조에 속한 수강생 개인에게 자동 DM을 보내지 않습니다.</p>
+                      {unknownTeamResponseCount > 0 && <p className="form-match-warning">조를 확인할 수 없는 응답 {unknownTeamResponseCount}건이 있어요. Google Form의 조/팀 질문 답변을 확인해 주세요.</p>}
+                    </> : <>
+                      <div className="form-tracking-meta">
+                        <span>전체 <strong>{activeStudents.length}명</strong></span>
+                        <span>제출 완료 <strong className="form-count-submitted">{submittedStudents.length}명</strong></span>
+                        <span>미제출 <strong className="form-count-missing">{missingStudents.length}명</strong></span>
+                        <span>제출률 <strong>{activeStudents.length ? Math.round(submittedStudents.length / activeStudents.length * 100) : 0}%</strong></span>
+                        <small>최근 동기화 {form.last_synced_at ? formatDateTime(form.last_synced_at) : '기록 없음'}</small>
+                      </div>
+                      <div className="form-roster-columns">
+                        <div className="form-roster-box">
+                          <div className="form-roster-box-heading"><strong>제출자</strong><span>{submittedStudents.length}명</span></div>
+                          {submittedStudents.length
+                            ? <div className="form-roster-name-list">{submittedStudents.map((student) => <span key={student.id}>{student.name}</span>)}</div>
+                            : <p className="form-roster-empty-text">아직 제출한 수강생이 없습니다.</p>}
+                        </div>
+                        <div className="form-roster-box">
+                          <div className="form-roster-box-heading"><strong>미제출자</strong><span>{missingStudents.length}명</span></div>
+                          {missingStudents.length
+                            ? <div className="form-roster-name-list">{missingStudents.map((student) => <span key={student.id}>{student.name}</span>)}</div>
+                            : <p className="form-roster-empty-text">미제출자가 없습니다.</p>}
                       </div>
                     </div>
                     {(ambiguousCount > 0 || unmatchedCount > 0) && <p className="form-match-warning">응답 매칭 확인 필요: 중복 {ambiguousCount}건 · 미매칭 {unmatchedCount}건</p>}
+                    </>}
                   </article>;
                 })}
-              </div> : <div className="empty-state"><div className="empty-icon">☷</div><strong>연결된 Google Form이 없습니다</strong><p>제출/설문 일정에 Google Form을 연결하면 폼별 제출자와 미제출자를 확인할 수 있어요.</p><button className="primary-button" onClick={() => { setFormScheduleId(schedules.find((item) => item.category === 'survey')?.id || ''); setEditingFormId(null); setFormUrl(''); setShowFormSetup(true); }} disabled={!googleConnectedEmail}>첫 Google Form 연결하기</button></div>}
+              </div> : <div className="empty-state"><div className="empty-icon">☷</div><strong>연결된 Google Form이 없습니다</strong><p>제출/설문 일정에 Google Form을 연결하면 폼별 제출자와 미제출자를 확인할 수 있어요.</p><button className="primary-button" onClick={openNewFormSetup} disabled={!googleConnectedEmail}>첫 Google Form 연결하기</button></div>}
               <div className="notice-box google-account-box"><strong>{googleConnectedEmail ? 'Google 계정 연결됨' : 'Google 계정 미연결'}</strong><p>{googleConnectedEmail ? `연결된 계정: ${googleConnectedEmail} · 폼 편집 권한이 있는 Google 계정이어야 응답을 읽을 수 있어요.` : '먼저 Google 계정을 연결해 주세요.'}</p><p>응답자용 링크를 자동으로 실제 양식과 연결하려면 Google Cloud에서 <a href="https://console.cloud.google.com/apis/library/drive.googleapis.com" target="_blank" rel="noreferrer">Google Drive API 사용 설정 ↗</a> 후 아래 버튼으로 Google 계정 권한을 갱신해 주세요.</p><div className="track-summary-actions"><button type="button" className={googleConnectedEmail ? 'outline-button' : 'primary-button'} onClick={() => void connectGoogleAccount()} disabled={googleConnectBusy}>{googleConnectBusy ? '연결 준비 중...' : googleConnectedEmail ? 'Google 계정 권한 갱신' : 'Google 계정 연결'}</button>{googleConnectedEmail && <button type="button" className="outline-button danger-text" onClick={() => void disconnectGoogleAccount()} disabled={googleConnectBusy}>연결 해제</button>}</div></div>
-              {showFormSetup && <div className="form-setup-panel"><div className="notice-box"><strong>수강생용 링크로 연결하기</strong><p>수강생이 실제로 제출하는 Google Form 링크를 입력하면 폼 정보와 응답 시트를 자동으로 확인하고 최초 제출 현황까지 가져와요.</p></div><div className="modal-heading"><div><p className="eyebrow">GOOGLE FORMS</p><h2>{editingFormId ? 'Google Form 수정' : 'Google Form 연결'}</h2></div><button className="icon-button" onClick={() => {setShowFormSetup(false);}}>×</button></div>
+              {showFormSetup && <div className="form-setup-panel">
+                <div className="notice-box">
+                  <strong>Google Form 연결 안내</strong>
+                  <p>먼저 수강생이 실제로 제출하는 링크를 입력한 뒤 <b>질문 불러오기</b>를 눌러 주세요. 제출 방식에 따라 개인별 또는 조별로 제출 현황을 계산합니다.</p>
+                  <p><b>개인별 제출:</b> 수강생 한 명씩 제출 여부를 확인해요. 폼에 이름 또는 이메일 질문이 있어야 합니다.</p>
+                  <p><b>팀별 제출:</b> Google Form에 “소속된 조를 선택해주세요” 같은 질문을 추가하고, 답변을 1조·2조·3조처럼 입력하거나 선택하도록 만들어 주세요. Reminder는 해당 질문의 답변으로 조별 제출 여부만 집계하며, 미제출 조 학생에게 개인 DM을 보내지 않습니다.</p>
+                </div>
+                <div className="modal-heading"><div><p className="eyebrow">GOOGLE FORMS</p><h2>{editingFormId ? 'Google Form 수정' : 'Google Form 연결'}</h2></div><button className="icon-button" onClick={() => {setShowFormSetup(false);}}>×</button></div>
                 <form className="data-form" onSubmit={saveFormTracking}>
-                  <label>연결할 제출 일정<select value={formScheduleId} onChange={(event) => setFormScheduleId(event.target.value)} required><option value="">일정 선택</option>{schedules.filter((item) => item.category === 'survey' && !formTrackings.some((form) => form.schedule_id === item.id)).map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}</select></label>
-                  <label>수강생용 Google Form 링크<input value={formUrl} onChange={(event) => setFormUrl(event.target.value)} placeholder="https://forms.gle/..." required /></label>
-                  <p className="form-help">수강생이 제출하는 링크를 그대로 붙여 넣으면 돼. 폼 제목, 이름·이메일 항목, 연결된 응답 시트를 자동으로 확인하고 제출 현황을 바로 동기화해.</p>
-                  <button className="primary-button full" type="submit" disabled={saving || !googleConnectedEmail}>{saving ? '폼 저장 및 응답 동기화 중...' : (editingFormId ? '수정 내용 저장하고 현황 갱신하기' : '폼 연결하고 제출 현황 불러오기')}</button>
+                  <label>연결할 제출 일정<select value={formScheduleId} onChange={(event) => setFormScheduleId(event.target.value)} required><option value="">일정 선택</option>{schedules.filter((item) => item.category === 'survey' && !formTrackings.some((form) => form.schedule_id === item.id && form.id !== editingFormId)).map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}</select></label>
+                  <label>수강생용 Google Form 링크<input value={formUrl} onChange={(event) => { setFormUrl(event.target.value); setFormQuestions([]); setFormQuestionsLoadedFor(''); setFormTeamQuestionId(''); }} placeholder="https://forms.gle/..." required /></label>
+                  <div className="modal-actions">
+                    <button type="button" className="outline-button" onClick={() => void loadFormQuestions()} disabled={formQuestionsLoading || !formUrl.trim() || !googleConnectedEmail}>{formQuestionsLoading ? '질문 불러오는 중...' : 'Google Form 질문 불러오기'}</button>
+                    {formQuestionsLoadedFor === formUrl.trim() && <span className="form-help">질문 {formQuestions.length}개 확인</span>}
+                  </div>
+                  <label>제출 방식<select value={formSubmissionMode} onChange={(event) => setFormSubmissionMode(event.target.value as FormSubmissionMode)}><option value="individual">개인별 제출</option><option value="team">팀별 제출 (조별 현황만 확인)</option></select></label>
+                  {formSubmissionMode === 'team' ? <>
+                    <label>전체 조 수<input type="number" min="1" max="300" step="1" value={formTeamCount} onChange={(event) => setFormTeamCount(event.target.value)} placeholder="예: 6" required /></label>
+                    <label>조/팀 구분 질문<select value={formTeamQuestionId} onChange={(event) => setFormTeamQuestionId(event.target.value)} required><option value="">Google Form 질문 선택</option>{formQuestions.map((question) => <option key={question.id} value={question.id}>{question.title} · {question.type}</option>)}</select></label>
+                    <p className="form-help">응답 답변이 “1조”, “2조”, “3팀” 또는 숫자 “1”, “2”, “3” 형식이면 자동으로 인식해요. 예를 들어 전체 조 수를 6으로 입력하면 1조부터 6조까지 만들고, 한 명이라도 응답한 조는 제출 완료로 처리합니다. 숫자와 조/팀 표기를 일관되게 사용해 주세요.</p>
+                  </> : <p className="form-help">개인별 제출은 이름 또는 이메일 항목을 기준으로 수강생 명단과 대조해요. 폼 질문 제목에 “이름”이나 “이메일”을 포함해 주세요. Google 계정에서 이메일을 자동 수집하는 폼도 사용할 수 있어요.</p>}
+                  <button className="primary-button full" type="submit" disabled={saving || !googleConnectedEmail || formQuestionsLoadedFor !== formUrl.trim()}>{saving ? '폼 저장 및 응답 동기화 중...' : (editingFormId ? '수정 내용 저장하고 현황 갱신하기' : '폼 연결하고 제출 현황 불러오기')}</button>
                 </form>
-              </div>}
-            </section>}
+              </div>}</section>}
 
             {active === 'settings' && <section className="panel section-empty"><div className="empty-state"><div className="empty-icon">{menus.find((m) => m.key === active)?.icon ?? '⚙'}</div><strong>{active === 'settings' ? '연동 및 계정 설정' : `${pageTitles[active]} 준비 중`}</strong><p>{active === 'settings' ? 'Slack, Google 계정과 운영자 권한을 설정할 수 있도록 준비하고 있습니다.' : '이 화면은 다음 단계에서 실제 데이터베이스와 연결할 예정입니다.'}</p></div></section>}
           </>}
