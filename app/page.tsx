@@ -54,6 +54,7 @@ export default function Home() {
   const [announcementChannelId, setAnnouncementChannelId] = useState('');
   const [editingAnnouncementId, setEditingAnnouncementId] = useState<string | null>(null);
   const [showFormSetup, setShowFormSetup] = useState(false);
+  const [editingFormId, setEditingFormId] = useState<string | null>(null);
   const [formScheduleId, setFormScheduleId] = useState('');
   const [formUrl, setFormUrl] = useState('');
   const [googleConnectedEmail, setGoogleConnectedEmail] = useState('');
@@ -252,6 +253,39 @@ export default function Home() {
     setSaving(false);
   };
 
+  const openFormEditor = (form: FormTracking) => {
+    setEditingFormId(form.id);
+    setFormScheduleId(form.schedule_id);
+    setFormUrl(form.form_url);
+    setError(''); setNotice(''); setShowFormSetup(true);
+  };
+
+  const deleteFormTracking = async (form: FormTracking) => {
+    const title = form.form_title || '이 Google Form';
+    if (!window.confirm('"' + title + '" 추적 정보를 삭제할까?\n\n제출 응답 기록도 함께 삭제돼. Google Form 원본과 응답 시트는 삭제되지 않아.')) return;
+    setSaving(true); setError(''); setNotice('');
+    const { error: submissionError } = await supabase.from('form_submissions').delete().eq('form_tracking_id', form.id);
+    if (submissionError) {
+      setError('제출 응답 기록 삭제 실패: ' + submissionError.message);
+      setSaving(false); return;
+    }
+    const { error: trackingError } = await supabase.from('form_trackings').delete().eq('id', form.id);
+    if (trackingError) {
+      setError('폼 추적 정보 삭제 실패: ' + trackingError.message);
+      setSaving(false); return;
+    }
+
+    const otherForms = formTrackings.filter((item) => item.id !== form.id && item.schedule_id === form.schedule_id);
+    if (otherForms.length === 0) {
+      const { error: reminderError } = await supabase.from('reminders').update({ status: 'cancelled' })
+        .eq('schedule_id', form.schedule_id).eq('status', 'pending').eq('auto_generated', false).eq('direct_message', true);
+      if (reminderError) setNotice('폼 추적 정보는 삭제했지만 예약된 DM을 취소하지 못했어: ' + reminderError.message);
+    }
+    setNotice((current) => current || '폼 추적 정보와 제출 응답 기록을 삭제했어. Google Form 원본은 그대로 유지돼.');
+    await loadData();
+    setSaving(false);
+  };
+
   const saveFormTracking = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!formScheduleId || !formUrl.trim()) { setError('연결할 일정과 Google Form 링크를 입력해 주세요.'); return; }
@@ -261,8 +295,7 @@ export default function Home() {
     });
     if (inspectError || inspected?.error) {
       setError(inspected?.error || inspectError?.message || 'Google Form 연결에 실패했습니다.');
-      setSaving(false);
-      return;
+      setSaving(false); return;
     }
 
     const questions = (inspected.questions || []) as {id:string;title:string;type:string}[];
@@ -271,11 +304,10 @@ export default function Home() {
     const emailAuto = Boolean(inspected.email_auto_collected);
     if (!emailAuto && !emailQuestion && !nameQuestion) {
       setError('폼은 확인했지만 수강생을 대조할 이름 또는 이메일 질문을 자동으로 찾지 못했어. 질문 제목을 “이름” 또는 “이메일”로 설정한 뒤 다시 연결해 줘.');
-      setSaving(false);
-      return;
+      setSaving(false); return;
     }
 
-    const { data, error: insertError } = await supabase.from('form_trackings').insert({
+    const values = {
       schedule_id: formScheduleId,
       form_url: formUrl.trim(),
       google_form_id: inspected.form_id,
@@ -284,55 +316,62 @@ export default function Home() {
       name_column: nameQuestion?.id || null,
       email_column: emailAuto ? null : (emailQuestion?.id || null),
       email_auto_collected: emailAuto,
-    }).select('id,schedule_id,form_url,google_form_id,form_title,response_sheet_id,name_column,email_column,email_auto_collected,last_synced_at').single();
-
-    if (insertError || !data) {
-      setError('Google Form 등록 실패: ' + (insertError?.message || '저장 결과를 확인하지 못했습니다.'));
-      setSaving(false);
-      return;
+    };
+    let savedId = editingFormId;
+    if (editingFormId) {
+      const { error: updateError } = await supabase.from('form_trackings').update(values).eq('id', editingFormId);
+      if (updateError) {
+        setError('Google Form 수정 실패: ' + updateError.message);
+        setSaving(false); return;
+      }
+      if (formScheduleId !== formTrackings.find((item) => item.id === editingFormId)?.schedule_id) {
+        const { error: oldReminderError } = await supabase.from('reminders').update({ status: 'cancelled' })
+          .eq('schedule_id', formTrackings.find((item) => item.id === editingFormId)?.schedule_id || '')
+          .eq('status', 'pending').eq('auto_generated', false).eq('direct_message', true);
+        if (oldReminderError) setNotice('폼은 수정했지만 이전 일정의 DM 예약 취소에 실패했어: ' + oldReminderError.message);
+      }
+    } else {
+      const { data, error: insertError } = await supabase.from('form_trackings').insert(values)
+        .select('id,schedule_id,form_url,google_form_id,form_title,response_sheet_id,name_column,email_column,email_auto_collected,last_synced_at').single();
+      if (insertError || !data) {
+        setError('Google Form 등록 실패: ' + (insertError?.message || '저장 결과를 확인하지 못했습니다.'));
+        setSaving(false); return;
+      }
+      savedId = data.id;
     }
 
     const linkedSchedule = schedules.find((item) => item.id === formScheduleId);
-    let reminderNotice = '';
     if (linkedSchedule?.deadline_at) {
       const reminderMessage = [
-        '안녕하세요, {이름}님!',
-        '',
+        '안녕하세요, {이름}님!', '',
         '아직 제출이 확인되지 않아 안내드립니다.',
         '「{폼 제목}」 제출 마감은 {마감일}까지입니다.',
-        '아래 링크에서 제출 부탁드립니다.',
-        '{폼URL}',
-        '',
-        '감사합니다.',
+        '아래 링크에서 제출 부탁드립니다.', '{폼URL}', '', '감사합니다.',
       ].join('\n');
-      const { error: reminderError } = await supabase.from('reminders').insert({
-        schedule_id: linkedSchedule.id,
-        offset_minutes: 0,
-        message_template: reminderMessage,
-        auto_generated: false,
-        scheduled_for: linkedSchedule.deadline_at,
-        channel_announcement: false,
-        direct_message: true,
-        status: 'pending',
-      });
-      reminderNotice = reminderError
-        ? '폼은 연결했지만 마감 DM 예약은 만들지 못했어: ' + reminderError.message
-        : '마감 시각에 미제출자만 대상으로 Slack DM이 예약됐어.';
-    } else {
-      reminderNotice = '연결 일정에 마감 일시가 없어 자동 DM은 예약하지 않았어.';
+      const { data: existingReminder } = await supabase.from('reminders').select('id')
+        .eq('schedule_id', linkedSchedule.id).eq('status', 'pending').eq('auto_generated', false).eq('direct_message', true).limit(1).maybeSingle();
+      if (existingReminder?.id) {
+        await supabase.from('reminders').update({ scheduled_for: linkedSchedule.deadline_at, message_template: reminderMessage })
+          .eq('id', existingReminder.id);
+      } else {
+        const { error: reminderError } = await supabase.from('reminders').insert({
+          schedule_id: linkedSchedule.id, offset_minutes: 0, message_template: reminderMessage,
+          auto_generated: false, scheduled_for: linkedSchedule.deadline_at,
+          channel_announcement: false, direct_message: true, status: 'pending',
+        });
+        if (reminderError) setNotice('폼은 저장했지만 마감 DM 예약은 만들지 못했어: ' + reminderError.message);
+      }
     }
 
-    setShowFormSetup(false);
-    setFormUrl('');
+    setShowFormSetup(false); setFormUrl(''); setEditingFormId(null);
     const { data: syncData, error: syncError } = await supabase.functions.invoke('google-form-tracking', {
-      body: { action: 'sync', form_tracking_id: data.id },
+      body: { action: 'sync', form_tracking_id: savedId },
     });
     await loadData();
     if (syncError || syncData?.error) {
-      setError('폼 연결은 완료됐지만 최초 응답 동기화에 실패했어: ' + (syncData?.error || syncError?.message || '알 수 없는 오류'));
-      setNotice(reminderNotice);
+      setError('폼 정보는 저장했지만 제출 현황 동기화에 실패했어: ' + (syncData?.error || syncError?.message || '알 수 없는 오류'));
     } else {
-      setNotice('Google Form 연결 및 최초 제출 현황 동기화 완료! ' + (syncData?.message || '') + ' ' + reminderNotice);
+      setNotice((current) => (editingFormId ? 'Google Form 정보 수정 및 제출 현황 갱신 완료. ' : 'Google Form 연결 및 제출 현황 동기화 완료. ') + (syncData?.message || '') + (current ? ' ' + current : ''));
     }
     setSaving(false);
   };
@@ -718,7 +757,7 @@ export default function Home() {
             {active === 'forms' && <section className="panel tracks-panel">
               <div className="panel-heading">
                 <div><h2>Google Form 제출 추적</h2><p>연결된 폼별 제출자와 미제출자를 확인하고 응답 시트를 바로 열 수 있어요.</p></div>
-                <button className="primary-button" onClick={() => { setFormScheduleId(schedules.find((item) => item.category === 'survey' && !formTrackings.some((form) => form.schedule_id === item.id))?.id || ''); setShowFormSetup(true); }} disabled={!googleConnectedEmail}>＋ Google Form 연결</button>
+                <button className="primary-button" onClick={() => { setFormScheduleId(schedules.find((item) => item.category === 'survey' && !formTrackings.some((form) => form.schedule_id === item.id))?.id || ''); setEditingFormId(null); setFormUrl(''); setShowFormSetup(true); }} disabled={!googleConnectedEmail}>＋ Google Form 연결</button>
               </div>
               {formTrackings.length ? <div className="form-tracking-list">
                 {formTrackings.map((form) => {
@@ -742,6 +781,8 @@ export default function Home() {
                           ? <a className="outline-button" href={'https://docs.google.com/spreadsheets/d/' + form.response_sheet_id} target="_blank" rel="noreferrer">응답 시트 열기 ↗</a>
                           : <span className="form-sheet-unlinked">응답 시트 미연결</span>}
                         <button className="outline-button" onClick={() => void syncGoogleForm(form)} disabled={syncingFormId === form.id}>{syncingFormId === form.id ? '동기화 중...' : '↻ 지금 동기화'}</button>
+                        <button className="outline-button" onClick={() => openFormEditor(form)}>수정</button>
+                        <button className="outline-button danger-button" onClick={() => void deleteFormTracking(form)} disabled={saving}>삭제</button>
                       </div>
                     </div>
                     <div className="form-tracking-meta">
@@ -768,14 +809,14 @@ export default function Home() {
                     {(ambiguousCount > 0 || unmatchedCount > 0) && <p className="form-match-warning">응답 매칭 확인 필요: 중복 {ambiguousCount}건 · 미매칭 {unmatchedCount}건</p>}
                   </article>;
                 })}
-              </div> : <div className="empty-state"><div className="empty-icon">☷</div><strong>연결된 Google Form이 없습니다</strong><p>제출/설문 일정에 Google Form을 연결하면 폼별 제출자와 미제출자를 확인할 수 있어요.</p><button className="primary-button" onClick={() => { setFormScheduleId(schedules.find((item) => item.category === 'survey')?.id || ''); setShowFormSetup(true); }} disabled={!googleConnectedEmail}>첫 Google Form 연결하기</button></div>}
+              </div> : <div className="empty-state"><div className="empty-icon">☷</div><strong>연결된 Google Form이 없습니다</strong><p>제출/설문 일정에 Google Form을 연결하면 폼별 제출자와 미제출자를 확인할 수 있어요.</p><button className="primary-button" onClick={() => { setFormScheduleId(schedules.find((item) => item.category === 'survey')?.id || ''); setEditingFormId(null); setFormUrl(''); setShowFormSetup(true); }} disabled={!googleConnectedEmail}>첫 Google Form 연결하기</button></div>}
               <div className="notice-box google-account-box"><strong>{googleConnectedEmail ? 'Google 계정 연결됨' : 'Google 계정 미연결'}</strong><p>{googleConnectedEmail ? `연결된 계정: ${googleConnectedEmail} · 폼 편집 권한이 있는 Google 계정이어야 응답을 읽을 수 있어요.` : '먼저 Google 계정을 연결해 주세요.'}</p><p>응답자용 링크를 자동으로 실제 양식과 연결하려면 Google Cloud에서 <a href="https://console.cloud.google.com/apis/library/drive.googleapis.com" target="_blank" rel="noreferrer">Google Drive API 사용 설정 ↗</a> 후 아래 버튼으로 Google 계정 권한을 갱신해 주세요.</p><div className="track-summary-actions"><button type="button" className={googleConnectedEmail ? 'outline-button' : 'primary-button'} onClick={() => void connectGoogleAccount()} disabled={googleConnectBusy}>{googleConnectBusy ? '연결 준비 중...' : googleConnectedEmail ? 'Google 계정 권한 갱신' : 'Google 계정 연결'}</button>{googleConnectedEmail && <button type="button" className="outline-button danger-text" onClick={() => void disconnectGoogleAccount()} disabled={googleConnectBusy}>연결 해제</button>}</div></div>
-              {showFormSetup && <div className="form-setup-panel"><div className="notice-box"><strong>수강생용 링크로 연결하기</strong><p>수강생이 실제로 제출하는 Google Form 링크를 입력하면 폼 정보와 응답 시트를 자동으로 확인하고 최초 제출 현황까지 가져와요.</p></div><div className="modal-heading"><div><p className="eyebrow">GOOGLE FORMS</p><h2>Google Form 연결</h2></div><button className="icon-button" onClick={() => {setShowFormSetup(false);}}>×</button></div>
+              {showFormSetup && <div className="form-setup-panel"><div className="notice-box"><strong>수강생용 링크로 연결하기</strong><p>수강생이 실제로 제출하는 Google Form 링크를 입력하면 폼 정보와 응답 시트를 자동으로 확인하고 최초 제출 현황까지 가져와요.</p></div><div className="modal-heading"><div><p className="eyebrow">GOOGLE FORMS</p><h2>{editingFormId ? 'Google Form 수정' : 'Google Form 연결'}</h2></div><button className="icon-button" onClick={() => {setShowFormSetup(false);}}>×</button></div>
                 <form className="data-form" onSubmit={saveFormTracking}>
                   <label>연결할 제출 일정<select value={formScheduleId} onChange={(event) => setFormScheduleId(event.target.value)} required><option value="">일정 선택</option>{schedules.filter((item) => item.category === 'survey' && !formTrackings.some((form) => form.schedule_id === item.id)).map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}</select></label>
                   <label>수강생용 Google Form 링크<input value={formUrl} onChange={(event) => setFormUrl(event.target.value)} placeholder="https://forms.gle/..." required /></label>
                   <p className="form-help">수강생이 제출하는 링크를 그대로 붙여 넣으면 돼. 폼 제목, 이름·이메일 항목, 연결된 응답 시트를 자동으로 확인하고 제출 현황을 바로 동기화해.</p>
-                  <button className="primary-button full" type="submit" disabled={saving || !googleConnectedEmail}>{saving ? '폼 연결 및 응답 동기화 중...' : '폼 연결하고 제출 현황 불러오기'}</button>
+                  <button className="primary-button full" type="submit" disabled={saving || !googleConnectedEmail}>{saving ? '폼 저장 및 응답 동기화 중...' : (editingFormId ? '수정 내용 저장하고 현황 갱신하기' : '폼 연결하고 제출 현황 불러오기')}</button>
                 </form>
               </div>}
             </section>}
