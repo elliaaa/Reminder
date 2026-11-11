@@ -506,3 +506,145 @@ h1{font-size:24px;letter-spacing:-.8px;color:#252744}
   .form-setup-redesign .form-setup-step strong{font-size:9px}
   .form-setup-redesign .form-setup-step:not(:last-child):after{margin:0 5px}
 }
+
+
+/* Google Form setup: purple theme color pass only (layout unchanged) */
+.form-setup-panel.form-setup-redesign{
+  border-color:#e4defb;
+  background:#fff;
+  box-shadow:0 5px 22px rgba(94,78,174,.06);
+}
+.form-setup-redesign .form-setup-header{
+  background:linear-gradient(180deg,#faf8ff 0%,#fff 100%);
+  border-bottom-color:#eee9ff;
+}
+.form-setup-redesign .form-setup-header .eyebrow{color:#8173c5}
+.form-setup-redesign .form-setup-header h2{color:#302854}
+.form-setup-redesign .form-setup-header p:last-child{color:#817b9b}
+.form-setup-redesign .form-setup-steps{
+  border-bottom-color:#eee9ff;
+  background:#fbfaff;
+}
+.form-setup-redesign .form-setup-step:not(:last-child):after{background:#e3def7}
+.form-setup-redesign .form-setup-step>span{
+  border-color:#dcd5f5;
+  background:#f4f1ff;
+  color:#7668b9;
+}
+.form-setup-redesign .form-setup-step.is-active>span{
+  border-color:#7664d3;
+  background:#7664d3;
+  color:#fff;
+}
+.form-setup-redesign .form-setup-step strong{color:#51477c}
+.form-setup-redesign .form-setup-step small{color:#958bb9}
+.form-setup-redesign .form-setup-section{border-bottom-color:#eeeaff}
+.form-setup-redesign .form-section-number{
+  background:#7664d3;
+  color:#fff;
+}
+.form-setup-redesign .form-setup-section-heading h3{color:#302854}
+.form-setup-redesign .form-setup-section-heading p{color:#817b9b}
+.form-setup-redesign .form-field-label{color:#51477c}
+.form-setup-redesign .form-url-input-row input,
+.form-setup-redesign .form-setup-form input,
+.form-setup-redesign .form-setup-form select{
+  border-color:#e2dcf7;
+}
+.form-setup-redesign .form-setup-form input:focus,
+.form-setup-redesign .form-setup-form select:focus{
+  border-color:#8979df;
+  box-shadow:0 0 0 3px rgba(137,121,223,.13);
+}
+.form-setup-redesign .form-load-questions-button,
+.form-setup-redesign .form-save-button{
+  border-color:#7160ce;
+  background:#7160ce;
+  color:#fff;
+}
+.form-setup-redesign .form-load-questions-button:hover,
+.form-setup-redesign .form-save-button:hover{
+  border-color:#5e4dbb;
+  background:#5e4dbb;
+}
+.form-setup-redesign .form-question-status{color:#8d85a9}
+.form-setup-redesign .form-submission-mode-card{
+  border-color:#e5e0f5;
+  background:#fff;
+}
+.form-setup-redesign .form-submission-mode-card:hover{
+  border-color:#b7a9ed;
+  background:#fcfbff;
+}
+.form-setup-redesign .form-submission-mode-card.is-selected{
+  border-color:#7968d5;
+  background:#f7f4ff;
+  box-shadow:inset 0 0 0 1px #7968d5;
+}
+.form-setup-redesign .form-mode-icon{
+  border-color:#e6e0fb;
+  background:#f0ecff;
+  color:#6e5dc4;
+}
+.form-setup-redesign .form-mode-copy strong{color:#3c3269}
+.form-setup-redesign .form-mode-copy small{color:#77718f}
+.form-setup-redesign .form-mode-radio{border-color:#cfc6ee;color:#fff}
+.form-setup-redesign .form-submission-mode-card.is-selected .form-mode-radio{
+  border-color:#7160ce;
+  background:#7160ce;
+}
+.form-setup-redesign .form-mode-detail-card{
+  border-color:#e4defa;
+  background:#fcfbff;
+}
+.form-setup-redesign .form-detail-heading strong{color:#3c3269}
+.form-setup-redesign .form-detail-heading>span{color:#887eb1}
+.form-setup-redesign .form-detail-pill{
+  border-color:#ded7f8;
+  background:#f3f0ff;
+  color:#6d5dc1!important;
+}
+.form-setup-redesign .form-detail-description{color:#77718f}
+.form-setup-redesign .form-inline-tip{
+  background:#f1eeff;
+  color:#716795;
+}
+.form-setup-redesign .form-inline-tip strong{color:#594c9b}
+.form-setup-redesign .form-reminder-timing-card{
+  border-color:#e5e0f5;
+  background:#fff;
+}
+.form-setup-redesign .form-reminder-index{
+  background:#7664d3;
+  color:#fff;
+}
+.form-setup-redesign .form-reminder-timing-card-heading strong{color:#51477c}
+.form-setup-redesign .form-timing-remove{color:#8b80b2}
+.form-setup-redesign .form-timing-remove:hover{
+  background:#f1eeff;
+  color:#6755be;
+}
+.form-setup-redesign .form-reminder-empty{
+  border-color:#d8d0f2;
+  background:#fff;
+}
+.form-setup-redesign .form-reminder-empty strong{color:#51477c}
+.form-setup-redesign .form-reminder-empty span{color:#8d85a9}
+.form-setup-redesign .form-reminder-add-row .outline-button{
+  border-color:#cfc5f2;
+  background:#f7f4ff;
+  color:#6757b5;
+}
+.form-setup-redesign .form-reminder-add-row .outline-button:hover{
+  border-color:#9c8be5;
+  background:#f0ecff;
+}
+.form-setup-redesign .form-reminder-add-row>span{color:#897fb0}
+.form-setup-redesign .form-reminder-example{
+  background:#f1eeff;
+  color:#716795;
+}
+.form-setup-redesign .form-reminder-example strong{color:#594c9b}
+.form-setup-redesign .form-setup-footer>div strong{color:#51477c}
+.form-setup-redesign .form-setup-footer>div span{color:#8d85a9}
+.form-setup-redesign .form-help{color:#8981a7}
