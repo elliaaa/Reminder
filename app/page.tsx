@@ -30,9 +30,10 @@ function responseTeamNumber(submission: FormSubmission, questionId: string | nul
 function reminderTimingOffsetMinutes(timing: FormReminderTiming): number | null {
   if (timing.direction === 'at') return 0;
   const amount = Number(timing.amount);
-  if (!Number.isInteger(amount) || amount < 1) return null;
+  if (!Number.isSafeInteger(amount) || amount < 1) return null;
   const multiplier = timing.unit === 'days' ? 1440 : timing.unit === 'hours' ? 60 : 1;
-  return (timing.direction === 'before' ? 1 : -1) * amount * multiplier;
+  const offset = (timing.direction === 'before' ? 1 : -1) * amount * multiplier;
+  return Math.abs(offset) <= 525600 ? offset : null;
 }
 
 function reminderTimingFromOffset(offsetMinutes: number, id: string): FormReminderTiming {
@@ -423,7 +424,6 @@ export default function Home() {
       team_question_title: formSubmissionMode === 'team' ? teamQuestion?.title || null : null,
       reminder_offsets_minutes: reminderOffsets,
     };
-    const wasEditing = Boolean(editingFormId);
     const previousForm = editingFormId ? formTrackings.find((item) => item.id === editingFormId) : null;
     let savedId = editingFormId;
     if (editingFormId) {
@@ -434,7 +434,7 @@ export default function Home() {
       }
     } else {
       const { data, error: insertError } = await supabase.from('form_trackings').insert(values)
-        .select('id,schedule_id,form_url,google_form_id,form_title,response_sheet_id,name_column,email_column,email_auto_collected,submission_mode,team_count,team_question_id,team_question_title,last_synced_at').single();
+        .select('id,schedule_id,form_url,google_form_id,form_title,response_sheet_id,name_column,email_column,email_auto_collected,submission_mode,team_count,team_question_id,team_question_title,reminder_offsets_minutes,last_synced_at').single();
       if (insertError || !data) {
         setError('Google Form 등록 실패: ' + (insertError?.message || '저장 결과를 확인하지 못했습니다.'));
         setSaving(false); return;
@@ -1015,7 +1015,7 @@ export default function Home() {
                     <button type="button" className="outline-button" onClick={() => void loadFormQuestions()} disabled={formQuestionsLoading || !formUrl.trim() || !googleConnectedEmail}>{formQuestionsLoading ? '질문 불러오는 중...' : 'Google Form 질문 불러오기'}</button>
                     {formQuestionsLoadedFor === formUrl.trim() && <span className="form-help">질문 {formQuestions.length}개 확인</span>}
                   </div>
-                  <label>제출 방식<select value={formSubmissionMode} onChange={(event) => setFormSubmissionMode(event.target.value as FormSubmissionMode)}><option value="individual">개인별 제출</option><option value="team">팀별 제출 (조별 현황만 확인)</option></select></label>
+                  <label>제출 방식<select value={formSubmissionMode} onChange={(event) => { const nextMode = event.target.value as FormSubmissionMode; setFormSubmissionMode(nextMode); if (nextMode === 'individual' && formReminderTimings.length === 0) setFormReminderTimings([{ id: 'deadline-default', direction: 'at', amount: '0', unit: 'minutes' }]); }}><option value="individual">개인별 제출</option><option value="team">팀별 제출 (조별 현황만 확인)</option></select></label>
                   {formSubmissionMode === 'team' ? <>
                     <label>전체 조 수<input type="number" min="1" max="300" step="1" value={formTeamCount} onChange={(event) => setFormTeamCount(event.target.value)} placeholder="예: 6" required /></label>
                     <label>조/팀 구분 질문<select value={formTeamQuestionId} onChange={(event) => setFormTeamQuestionId(event.target.value)} required><option value="">Google Form 질문 선택</option>{formQuestions.map((question) => <option key={question.id} value={question.id}>{question.title} · {question.type}</option>)}</select></label>
@@ -1036,7 +1036,7 @@ export default function Home() {
                             </label>
                             {timing.direction !== 'at' && <label>간격
                               <div className="form-two-col">
-                                <input type="number" min="1" step="1" value={timing.amount} onChange={(event) => setFormReminderTimings((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, amount: event.target.value } : item))} placeholder="예: 3" />
+                                <input type="number" min="1" max={timing.unit === 'days' ? 365 : timing.unit === 'hours' ? 8760 : 525600} step="1" value={timing.amount} onChange={(event) => setFormReminderTimings((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, amount: event.target.value } : item))} placeholder="예: 3" />
                                 <select value={timing.unit} onChange={(event) => setFormReminderTimings((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, unit: event.target.value as FormReminderTiming['unit'] } : item))}>
                                   <option value="minutes">분</option>
                                   <option value="hours">시간</option>
