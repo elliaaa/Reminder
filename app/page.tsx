@@ -461,7 +461,7 @@ export default function Home() {
         '「{폼 제목}」 제출 마감은 {마감일}까지입니다.',
         '아래 링크에서 제출 부탁드립니다.', '{폼URL}', '',
         '감사합니다.',
-      ].join('\\n');
+      ].join('\n');
       const deadlineMs = new Date(linkedSchedule.deadline_at).getTime();
       const nowMs = Date.now();
       const rows = reminderOffsets.map((offsetMinutes) => ({
