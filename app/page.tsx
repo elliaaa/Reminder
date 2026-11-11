@@ -20,8 +20,8 @@ function responseTeamNumber(submission: FormSubmission, questionId: string | nul
   if (!questionId) return null;
   const answers = submission.raw_response?.answers?.[questionId]?.textAnswers?.answers;
   if (!Array.isArray(answers) || answers.length === 0) return null;
-  const value = answers.map((answer: any) => String(answer.value ?? '')).join(' ').normalize('NFKC').replace(/\\s+/g, '').trim();
-  const match = value.match(/^(\\d+)(?:조|팀)?$/i);
+  const value = answers.map((answer: any) => String(answer.value ?? '')).join(' ').normalize('NFKC').replace(/\s+/g, '').trim();
+  const match = value.match(/^(\d+)(?:조|팀)?$/i);
   if (!match) return null;
   const number = Number(match[1]);
   return Number.isSafeInteger(number) && number > 0 ? number : null;
@@ -435,18 +435,18 @@ export default function Home() {
         '아직 제출이 확인되지 않아 안내드립니다.',
         '「{폼 제목}」 제출 마감은 {마감일}까지입니다.',
         '아래 링크에서 제출 부탁드립니다.', '{폼URL}', '', '감사합니다.',
-      ].join('\\n');
+      ].join('\n');
       const { data: existingReminder } = await supabase.from('reminders').select('id')
         .eq('schedule_id', linkedSchedule.id).eq('status', 'pending').eq('auto_generated', false).eq('direct_message', true)
         .ilike('message_template', '%{폼URL}%').limit(1).maybeSingle();
       if (existingReminder?.id) {
-        await supabase.from('reminders').update({ scheduled_for: linkedSchedule.deadline_at, message_template: reminderMessage })
+        await supabase.from('reminders').update({ scheduled_for: linkedSchedule.deadline_at, message_template: reminderMessage, recipient_mode: 'individual_missing', submission_mode: 'individual' })
           .eq('id', existingReminder.id);
       } else {
         const { error: reminderError } = await supabase.from('reminders').insert({
           schedule_id: linkedSchedule.id, offset_minutes: 0, message_template: reminderMessage,
           auto_generated: false, scheduled_for: linkedSchedule.deadline_at,
-          channel_announcement: false, direct_message: true, status: 'pending',
+          channel_announcement: false, direct_message: true, recipient_mode: 'individual_missing', submission_mode: 'individual', status: 'pending',
         });
         if (reminderError) setNotice('폼은 저장했지만 마감 DM 예약은 만들지 못했어: ' + reminderError.message);
       }
