@@ -1000,60 +1000,138 @@ export default function Home() {
                 })}
               </div> : <div className="empty-state"><div className="empty-icon">☷</div><strong>연결된 Google Form이 없습니다</strong><p>제출/설문 일정에 Google Form을 연결하면 폼별 제출자와 미제출자를 확인할 수 있어요.</p><button className="primary-button" onClick={openNewFormSetup} disabled={!googleConnectedEmail}>첫 Google Form 연결하기</button></div>}
               <div className="notice-box google-account-box"><strong>{googleConnectedEmail ? 'Google 계정 연결됨' : 'Google 계정 미연결'}</strong><p>{googleConnectedEmail ? `연결된 계정: ${googleConnectedEmail} · 폼 편집 권한이 있는 Google 계정이어야 응답을 읽을 수 있어요.` : '먼저 Google 계정을 연결해 주세요.'}</p><p>응답자용 링크를 자동으로 실제 양식과 연결하려면 Google Cloud에서 <a href="https://console.cloud.google.com/apis/library/drive.googleapis.com" target="_blank" rel="noreferrer">Google Drive API 사용 설정 ↗</a> 후 아래 버튼으로 Google 계정 권한을 갱신해 주세요.</p><div className="track-summary-actions"><button type="button" className={googleConnectedEmail ? 'outline-button' : 'primary-button'} onClick={() => void connectGoogleAccount()} disabled={googleConnectBusy}>{googleConnectBusy ? '연결 준비 중...' : googleConnectedEmail ? 'Google 계정 권한 갱신' : 'Google 계정 연결'}</button>{googleConnectedEmail && <button type="button" className="outline-button danger-text" onClick={() => void disconnectGoogleAccount()} disabled={googleConnectBusy}>연결 해제</button>}</div></div>
-              {showFormSetup && <div className="form-setup-panel">
-                <div className="notice-box">
-                  <strong>Google Form 연결 안내</strong>
-                  <p>먼저 수강생이 실제로 제출하는 링크를 입력한 뒤 <b>질문 불러오기</b>를 눌러 주세요. 제출 방식에 따라 개인별 또는 조별로 제출 현황을 계산합니다.</p>
-                  <p><b>개인별 제출:</b> 수강생 한 명씩 제출 여부를 확인해요. 폼에 이름 또는 이메일 질문이 있어야 합니다.</p>
-                  <p><b>팀별 제출:</b> Google Form에 “소속된 조를 선택해주세요” 같은 질문을 추가하고, 답변을 1조·2조·3조처럼 입력하거나 선택하도록 만들어 주세요. Reminder는 해당 질문의 답변으로 조별 제출 여부만 집계하며, 미제출 조 학생에게 개인 DM을 보내지 않습니다.</p>
-                </div>
-                <div className="modal-heading"><div><p className="eyebrow">GOOGLE FORMS</p><h2>{editingFormId ? 'Google Form 수정' : 'Google Form 연결'}</h2></div><button className="icon-button" onClick={() => {setShowFormSetup(false);}}>×</button></div>
-                <form className="data-form" onSubmit={saveFormTracking}>
-                  <label>연결할 제출 일정<select value={formScheduleId} onChange={(event) => setFormScheduleId(event.target.value)} required><option value="">일정 선택</option>{schedules.filter((item) => item.category === 'survey' && !formTrackings.some((form) => form.schedule_id === item.id && form.id !== editingFormId)).map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}</select></label>
-                  <label>수강생용 Google Form 링크<input value={formUrl} onChange={(event) => { setFormUrl(event.target.value); setFormQuestions([]); setFormQuestionsLoadedFor(''); setFormTeamQuestionId(''); }} placeholder="https://forms.gle/..." required /></label>
-                  <div className="modal-actions">
-                    <button type="button" className="outline-button" onClick={() => void loadFormQuestions()} disabled={formQuestionsLoading || !formUrl.trim() || !googleConnectedEmail}>{formQuestionsLoading ? '질문 불러오는 중...' : 'Google Form 질문 불러오기'}</button>
-                    {formQuestionsLoadedFor === formUrl.trim() && <span className="form-help">질문 {formQuestions.length}개 확인</span>}
+              {showFormSetup && <div className="form-setup-panel form-setup-redesign">
+                <div className="form-setup-header">
+                  <div>
+                    <p className="eyebrow">GOOGLE FORMS · SETUP</p>
+                    <h2>{editingFormId ? 'Google Form 설정 수정' : 'Google Form 연결하기'}</h2>
+                    <p>기본 정보를 입력하고 제출 방식에 맞는 추적 옵션을 설정해 주세요.</p>
                   </div>
-                  <label>제출 방식<select value={formSubmissionMode} onChange={(event) => { const nextMode = event.target.value as FormSubmissionMode; setFormSubmissionMode(nextMode); if (nextMode === 'individual' && formReminderTimings.length === 0) setFormReminderTimings([{ id: 'deadline-default', direction: 'at', amount: '0', unit: 'minutes' }]); }}><option value="individual">개인별 제출</option><option value="team">팀별 제출 (조별 현황만 확인)</option></select></label>
-                  {formSubmissionMode === 'team' ? <>
-                    <label>전체 조 수<input type="number" min="1" max="300" step="1" value={formTeamCount} onChange={(event) => setFormTeamCount(event.target.value)} placeholder="예: 6" required /></label>
-                    <label>조/팀 구분 질문<select value={formTeamQuestionId} onChange={(event) => setFormTeamQuestionId(event.target.value)} required><option value="">Google Form 질문 선택</option>{formQuestions.map((question) => <option key={question.id} value={question.id}>{question.title} · {question.type}</option>)}</select></label>
-                    <p className="form-help">응답 답변이 “1조”, “2조”, “3팀” 또는 숫자 “1”, “2”, “3” 형식이면 자동으로 인식해요. 예를 들어 전체 조 수를 6으로 입력하면 1조부터 6조까지 만들고, 한 명이라도 응답한 조는 제출 완료로 처리합니다. 숫자와 조/팀 표기를 일관되게 사용해 주세요.</p>
-                  </> : <>
-                    <div className="notice-box form-reminder-settings">
-                      <strong>미제출자 Slack DM 리마인드</strong>
-                      <p>마감 시각을 기준으로 발송 시점을 여러 개 설정할 수 있어요. 각 시점마다 Google Form 응답을 다시 확인해 아직 제출하지 않은 수강생에게만 DM을 보내요. 제출을 완료한 수강생은 다음 리마인드 대상에서 자동 제외됩니다.</p>
-                      {formReminderTimings.map((timing, index) => (
-                        <div className="form-reminder-timing-row" key={timing.id}>
-                          <div className="form-two-col">
-                            <label>발송 시점
-                              <select value={timing.direction} onChange={(event) => setFormReminderTimings((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, direction: event.target.value as FormReminderTiming['direction'], amount: event.target.value === 'at' ? '0' : (item.amount === '0' ? '1' : item.amount) } : item))}>
-                                <option value="before">마감 전</option>
-                                <option value="at">마감 시각</option>
-                                <option value="after">마감 후</option>
-                              </select>
-                            </label>
-                            {timing.direction !== 'at' && <label>간격
-                              <div className="form-two-col">
-                                <input type="number" min="1" max={timing.unit === 'days' ? 365 : timing.unit === 'hours' ? 8760 : 525600} step="1" value={timing.amount} onChange={(event) => setFormReminderTimings((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, amount: event.target.value } : item))} placeholder="예: 3" />
-                                <select value={timing.unit} onChange={(event) => setFormReminderTimings((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, unit: event.target.value as FormReminderTiming['unit'] } : item))}>
-                                  <option value="minutes">분</option>
-                                  <option value="hours">시간</option>
-                                  <option value="days">일</option>
-                                </select>
-                              </div>
-                            </label>}
-                          </div>
-                          <button type="button" className="outline-button" onClick={() => setFormReminderTimings((current) => current.filter((_, itemIndex) => itemIndex !== index))}>이 발송 시점 삭제</button>
-                        </div>
-                      ))}
-                      <button type="button" className="outline-button" onClick={() => setFormReminderTimings((current) => [...current, { id: 'timing-' + Date.now(), direction: 'before', amount: '1', unit: 'hours' }])}>+ 발송 시점 추가</button>
-                      <p className="form-help">예: 마감 1일 전과 마감 1시간 전을 함께 설정할 수 있어요. 발송 시점을 모두 삭제하면 미제출자 DM이 발송되지 않습니다. 이미 지난 시점은 저장 시 예약에서 제외돼요.</p>
+                  <button type="button" className="icon-button" onClick={() => setShowFormSetup(false)} aria-label="설정 닫기">×</button>
+                </div>
+
+                <div className="form-setup-steps" aria-label="설정 단계">
+                  <div className="form-setup-step is-active"><span>01</span><div><strong>기본 정보</strong><small>일정과 Google Form 연결</small></div></div>
+                  <div className="form-setup-step"><span>02</span><div><strong>제출 방식</strong><small>개인별 또는 팀별 설정</small></div></div>
+                  <div className="form-setup-step"><span>03</span><div><strong>저장 및 동기화</strong><small>제출 현황 불러오기</small></div></div>
+                </div>
+
+                <form className="data-form form-setup-form" onSubmit={saveFormTracking}>
+                  <section className="form-setup-section">
+                    <div className="form-setup-section-heading">
+                      <span className="form-section-number">01</span>
+                      <div><h3>기본 정보</h3><p>어떤 일정의 제출 현황을 추적할지 선택해 주세요.</p></div>
                     </div>
-                    <p className="form-help">개인별 제출은 이름 또는 이메일 항목을 기준으로 수강생 명단과 대조해요. 폼 질문 제목에 “이름”이나 “이메일”을 포함해 주세요. Google 계정에서 이메일을 자동 수집하는 폼도 사용할 수 있어요.</p>
-                  </>}
-                  <button className="primary-button full" type="submit" disabled={saving || !googleConnectedEmail || formQuestionsLoadedFor !== formUrl.trim()}>{saving ? '폼 저장 및 응답 동기화 중...' : (editingFormId ? '수정 내용 저장하고 현황 갱신하기' : '폼 연결하고 제출 현황 불러오기')}</button>
+                    <label className="form-field-label">연결할 제출 일정
+                      <select value={formScheduleId} onChange={(event) => setFormScheduleId(event.target.value)} required>
+                        <option value="">제출 일정을 선택해 주세요</option>
+                        {schedules.filter((item) => item.category === 'survey' && !formTrackings.some((form) => form.schedule_id === item.id && form.id !== editingFormId)).map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
+                      </select>
+                    </label>
+                    <div className="form-url-field">
+                      <label className="form-field-label" htmlFor="google-form-url">수강생용 Google Form 링크</label>
+                      <div className="form-url-input-row">
+                        <input id="google-form-url" value={formUrl} onChange={(event) => { setFormUrl(event.target.value); setFormQuestions([]); setFormQuestionsLoadedFor(''); setFormTeamQuestionId(''); }} placeholder="https://forms.gle/..." required />
+                        <button type="button" className="primary-button form-load-questions-button" onClick={() => void loadFormQuestions()} disabled={formQuestionsLoading || !formUrl.trim() || !googleConnectedEmail}>
+                          {formQuestionsLoading ? <><span className="form-mini-spinner" /> 질문 확인 중</> : '질문 불러오기'}
+                        </button>
+                      </div>
+                      <div className={formQuestionsLoadedFor === formUrl.trim() ? 'form-question-status is-ready' : 'form-question-status'}>
+                        <span className="form-status-dot" />
+                        {formQuestionsLoadedFor === formUrl.trim()
+                          ? `질문 ${formQuestions.length}개를 불러왔어요. 아래에서 제출 방식을 설정해 주세요.`
+                          : googleConnectedEmail ? '링크를 입력한 뒤 질문 불러오기를 눌러 주세요.' : '먼저 Google 계정을 연결해야 질문을 불러올 수 있어요.'}
+                      </div>
+                    </div>
+                  </section>
+
+                  <section className="form-setup-section">
+                    <div className="form-setup-section-heading">
+                      <span className="form-section-number">02</span>
+                      <div><h3>제출 방식 선택</h3><p>제출 완료 여부를 어떤 단위로 확인할지 선택해 주세요.</p></div>
+                    </div>
+                    <div className="form-submission-mode-grid">
+                      <button type="button" className={formSubmissionMode === 'individual' ? 'form-submission-mode-card is-selected' : 'form-submission-mode-card'} onClick={() => { setFormSubmissionMode('individual'); if (formReminderTimings.length === 0) setFormReminderTimings([{ id: 'deadline-default', direction: 'at', amount: '0', unit: 'minutes' }]); }}>
+                        <span className="form-mode-icon">개인</span>
+                        <span className="form-mode-copy"><strong>개인별 제출</strong><small>수강생 한 명씩 제출 여부를 확인하고, 미제출자에게 DM을 보낼 수 있어요.</small></span>
+                        <span className="form-mode-radio">{formSubmissionMode === 'individual' ? '✓' : ''}</span>
+                      </button>
+                      <button type="button" className={formSubmissionMode === 'team' ? 'form-submission-mode-card is-selected' : 'form-submission-mode-card'} onClick={() => setFormSubmissionMode('team')}>
+                        <span className="form-mode-icon">팀별</span>
+                        <span className="form-mode-copy"><strong>팀별 제출</strong><small>조별 제출 여부만 집계해요. 미제출 조에 속한 수강생에게 개인 DM은 보내지 않아요.</small></span>
+                        <span className="form-mode-radio">{formSubmissionMode === 'team' ? '✓' : ''}</span>
+                      </button>
+                    </div>
+
+                    {formSubmissionMode === 'team' ? <div className="form-mode-detail-card">
+                      <div className="form-detail-heading"><strong>팀별 제출 기준</strong><span>TEAM TRACKING</span></div>
+                      <div className="form-team-settings-grid">
+                        <label className="form-field-label">전체 조 수
+                          <input type="number" min="1" max="300" step="1" value={formTeamCount} onChange={(event) => setFormTeamCount(event.target.value)} placeholder="예: 6" required />
+                        </label>
+                        <label className="form-field-label">조/팀을 구분할 질문
+                          <select value={formTeamQuestionId} onChange={(event) => setFormTeamQuestionId(event.target.value)} required>
+                            <option value="">Google Form 질문 선택</option>
+                            {formQuestions.map((question) => <option key={question.id} value={question.id}>{question.title} · {question.type}</option>)}
+                          </select>
+                        </label>
+                      </div>
+                      <div className="form-inline-tip"><strong>폼 질문 예시</strong><span>“소속된 조를 선택해 주세요.” → 1조, 2조, 3조 ...</span></div>
+                      <p className="form-help">답변은 “1조”, “2조”, “3팀” 또는 숫자 “1”, “2”, “3” 형식으로 통일해 주세요. 해당 조에서 한 명이라도 제출하면 조 전체를 제출 완료로 처리합니다.</p>
+                    </div> : <div className="form-mode-detail-card">
+                      <div className="form-detail-heading"><strong>미제출자 Slack DM</strong><span className="form-detail-pill">개인별 전용</span></div>
+                      <p className="form-detail-description">마감 시각을 기준으로 원하는 발송 시점을 추가해 주세요. 각 발송 시점마다 응답을 다시 확인하고, 아직 제출하지 않은 수강생에게만 DM을 보냅니다.</p>
+                      <div className="form-reminder-timing-list">
+                        {formReminderTimings.length ? formReminderTimings.map((timing, index) => (
+                          <div className="form-reminder-timing-card" key={timing.id}>
+                            <div className="form-reminder-timing-card-heading">
+                              <span className="form-reminder-index">{String(index + 1).padStart(2, '0')}</span>
+                              <strong>{timing.direction === 'at' ? '마감 시각에 발송' : `마감 ${timing.direction === 'before' ? '전' : '후'} 리마인드`}</strong>
+                              <button type="button" className="form-timing-remove" onClick={() => setFormReminderTimings((current) => current.filter((_, itemIndex) => itemIndex !== index))} aria-label={`${index + 1}번째 발송 시점 삭제`}>삭제</button>
+                            </div>
+                            <div className="form-reminder-timing-controls">
+                              <label className="form-field-label">발송 시점
+                                <select value={timing.direction} onChange={(event) => setFormReminderTimings((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, direction: event.target.value as FormReminderTiming['direction'], amount: event.target.value === 'at' ? '0' : (item.amount === '0' ? '1' : item.amount) } : item))}>
+                                  <option value="before">마감 전</option>
+                                  <option value="at">마감 시각</option>
+                                  <option value="after">마감 후</option>
+                                </select>
+                              </label>
+                              {timing.direction !== 'at' && <>
+                                <label className="form-field-label">간격
+                                  <input type="number" min="1" max={timing.unit === 'days' ? 365 : timing.unit === 'hours' ? 8760 : 525600} step="1" value={timing.amount} onChange={(event) => setFormReminderTimings((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, amount: event.target.value } : item))} placeholder="숫자 입력" />
+                                </label>
+                                <label className="form-field-label">단위
+                                  <select value={timing.unit} onChange={(event) => setFormReminderTimings((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, unit: event.target.value as FormReminderTiming['unit'] } : item))}>
+                                    <option value="minutes">분</option>
+                                    <option value="hours">시간</option>
+                                    <option value="days">일</option>
+                                  </select>
+                                </label>
+                              </>}
+                            </div>
+                          </div>
+                        )) : <div className="form-reminder-empty"><strong>예약된 리마인드가 없어요.</strong><span>아래 버튼으로 발송 시점을 추가하면 미제출자 DM을 예약할 수 있어요.</span></div>}
+                      </div>
+                      <div className="form-reminder-add-row">
+                        <button type="button" className="outline-button" onClick={() => setFormReminderTimings((current) => [...current, { id: 'timing-' + Date.now(), direction: 'before', amount: '1', unit: 'hours' }])}>+ 발송 시점 추가</button>
+                        <span>{formReminderTimings.length}회 발송 설정</span>
+                      </div>
+                      <div className="form-reminder-example">
+                        <strong>예시</strong>
+                        <span>마감 1일 전 + 마감 1시간 전 + 마감 시각에 각각 발송하도록 설정할 수 있어요.</span>
+                      </div>
+                      <p className="form-help">이미 지난 발송 시점은 예약에서 자동 제외됩니다. 발송 시점을 모두 삭제하면 자동 DM은 발송하지 않습니다.</p>
+                    </div>}
+                    {formSubmissionMode === 'individual' && <div className="form-inline-tip form-matching-tip"><strong>수강생 매칭 기준</strong><span>폼에 이름 또는 이메일 질문을 추가해 주세요. Google 계정 이메일 자동 수집도 지원합니다.</span></div>}
+                  </section>
+
+                  <div className="form-setup-footer">
+                    <div><strong>저장하면 자동으로 응답을 동기화해요.</strong><span>설정한 기준으로 제출 현황을 바로 확인할 수 있습니다.</span></div>
+                    <button className="primary-button form-save-button" type="submit" disabled={saving || !googleConnectedEmail || formQuestionsLoadedFor !== formUrl.trim()}>
+                      {saving ? '저장 및 동기화 중...' : (editingFormId ? '수정 내용 저장하기' : 'Google Form 연결하기')}
+                    </button>
+                  </div>
                 </form>
               </div>}</section>}
 
