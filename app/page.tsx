@@ -6,7 +6,7 @@ import { createClient } from '@/lib/supabase/client';
 type MenuKey = 'dashboard' | 'schedules' | 'announcements' | 'reminders' | 'forms' | 'students' | 'tracks' | 'history' | 'settings';
 type Track = { id: string; name: string; cohort: string; start_date: string | null; end_date: string | null; announcement_channel_id: string | null; operations_channel_id: string | null; slack_workspace_id: string | null; is_active: boolean; created_at: string };
 type SlackWorkspace = { id: string; name: string; announcement_channel_id: string | null; operations_channel_id: string | null };
-type Student = { id: string; track_id: string; name: string; email: string | null; team_name: string | null; slack_user_id: string | null; slack_mapping_status: 'unmapped' | 'matched' | 'ambiguous' | 'unmatched' | 'error'; slack_display_name: string | null; slack_mapping_error: string | null; is_active: boolean };
+type Student = { id: string; track_id: string; name: string; email: string | null; team_name: string | null; team_name: string | null; slack_user_id: string | null; slack_mapping_status: 'unmapped' | 'matched' | 'ambiguous' | 'unmatched' | 'error'; slack_display_name: string | null; slack_mapping_error: string | null; is_active: boolean };
 type ScheduleCategory = 'lecture' | 'operation' | 'project' | 'survey';
 type Schedule = { id: string; track_id: string; title: string; description: string | null; category: ScheduleCategory; starts_at: string | null; deadline_at: string | null; location: string | null; created_at: string };
 type Reminder = { id: string; schedule_id: string; channel_announcement: boolean; direct_message: boolean; offset_minutes: number; message_template: string; auto_generated: boolean; scheduled_for: string; status: 'pending' | 'processing' | 'sent' | 'failed' | 'cancelled'; created_at: string };
@@ -88,6 +88,7 @@ export default function Home() {
   const [mappingBusy, setMappingBusy] = useState(false);
   const [mappingResult, setMappingResult] = useState<any>(null);
   const [studentEmailDrafts, setStudentEmailDrafts] = useState<Record<string,string>>({});
+  const [teamUploadBusy, setTeamUploadBusy] = useState(false);
   const [teamUploadBusy, setTeamUploadBusy] = useState(false);
   const [search, setSearch] = useState('');
 
@@ -601,6 +602,19 @@ export default function Home() {
       if (invokeError || data?.error) { const detail = Array.isArray(data?.details) ? '\\n' + data.details.join('\\n') : ''; throw new Error((data?.error || invokeError?.message || '팀 정보 업로드 실패') + detail); }
       setNotice('팀 정보 업로드 완료: 수강생 ' + data.updated + '명 · ' + data.teams + '개 팀'); await loadData();
     } catch (e) { setError(e instanceof Error ? e.message : '팀 정보 업로드에 실패했어.'); } finally { setTeamUploadBusy(false); }
+  };
+
+  const uploadTeamExcel = async (file: File) => {
+    if (!selectedTrack) return;
+    if (!/\\.xlsx?$/i.test(file.name)) { setError('Excel 파일(.xlsx 또는 .xls)만 업로드할 수 있어.'); return; }
+    setTeamUploadBusy(true); setError(''); setNotice('');
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer()); let binary = ''; const chunkSize = 0x8000;
+      for (let i = 0; i < bytes.length; i += chunkSize) binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+      const result = await supabase.functions.invoke('import-team-roster', { body: { track_id: selectedTrack, file_base64: btoa(binary) } });
+      if (result.error || result.data?.error) throw new Error(result.data?.error || result.error?.message || '팀 정보 업로드 실패');
+      setNotice('팀 정보 업로드 완료: 수강생 ' + result.data.updated + '명 · ' + result.data.teams + '개 팀'); await loadData();
+    } catch (e) { setError(e instanceof Error ? e.message : '팀 정보 업로드 실패'); } finally { setTeamUploadBusy(false); }
   };
 
   const saveStudentEmail = async (student: Student) => {
