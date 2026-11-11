@@ -13,7 +13,8 @@ type Reminder = { id: string; schedule_id: string; channel_announcement: boolean
 type SendLog = { id: string; reminder_id: string | null; student_id: string | null; message_type: 'channel' | 'dm' | 'operations'; destination_id: string | null; status: 'sent' | 'failed' | 'skipped'; slack_message_ts: string | null; error_message: string | null; sent_at: string };
 type FormSubmissionMode = 'individual' | 'team';
 type FormQuestion = { id: string; title: string; type: string };
-type FormTracking = { id: string; schedule_id: string; form_url: string; google_form_id: string | null; form_title: string | null; response_sheet_id: string | null; name_column: string | null; email_column: string | null; email_auto_collected: boolean; submission_mode: FormSubmissionMode; team_count: number | null; team_question_id: string | null; team_question_title: string | null; last_synced_at: string | null };
+type FormReminderTiming = { id: string; direction: 'before' | 'after' | 'at'; amount: string; unit: 'minutes' | 'hours' | 'days' };
+type FormTracking = { id: string; schedule_id: string; form_url: string; google_form_id: string | null; form_title: string | null; response_sheet_id: string | null; name_column: string | null; email_column: string | null; email_auto_collected: boolean; submission_mode: FormSubmissionMode; team_count: number | null; team_question_id: string | null; team_question_title: string | null; reminder_offsets_minutes: number[]; last_synced_at: string | null };
 type FormSubmission = { id: string; form_tracking_id: string; student_id: string | null; responder_name: string | null; responder_email: string | null; submitted_at: string | null; match_status: 'matched' | 'ambiguous' | 'unmatched' | 'excluded'; raw_response: any };
 
 function responseTeamNumber(submission: FormSubmission, questionId: string | null): number | null {
@@ -26,6 +27,22 @@ function responseTeamNumber(submission: FormSubmission, questionId: string | nul
   const number = Number(match[1]);
   return Number.isSafeInteger(number) && number > 0 ? number : null;
 }
+function reminderTimingOffsetMinutes(timing: FormReminderTiming): number | null {
+  if (timing.direction === 'at') return 0;
+  const amount = Number(timing.amount);
+  if (!Number.isInteger(amount) || amount < 1) return null;
+  const multiplier = timing.unit === 'days' ? 1440 : timing.unit === 'hours' ? 60 : 1;
+  return (timing.direction === 'before' ? 1 : -1) * amount * multiplier;
+}
+
+function reminderTimingFromOffset(offsetMinutes: number, id: string): FormReminderTiming {
+  if (offsetMinutes === 0) return { id, direction: 'at', amount: '0', unit: 'minutes' };
+  const absolute = Math.abs(offsetMinutes);
+  const unit = absolute % 1440 === 0 ? 'days' : absolute % 60 === 0 ? 'hours' : 'minutes';
+  const divisor = unit === 'days' ? 1440 : unit === 'hours' ? 60 : 1;
+  return { id, direction: offsetMinutes > 0 ? 'before' : 'after', amount: String(absolute / divisor), unit };
+}
+
 type RecurringAnnouncement = { id: string; track_id: string; title: string; message_template: string; repeat_type: 'daily' | 'weekdays' | 'weekly' | 'custom'; weekdays: number[]; send_time: string; starts_on: string; ends_on: string | null; channel_id: string | null; is_active: boolean; created_at: string };
 
 const menus: { key: MenuKey; label: string; icon: string }[] = [
@@ -71,6 +88,7 @@ export default function Home() {
   const [formScheduleId, setFormScheduleId] = useState('');
   const [formUrl, setFormUrl] = useState('');
   const [formSubmissionMode, setFormSubmissionMode] = useState<FormSubmissionMode>('individual');
+  const [formReminderTimings, setFormReminderTimings] = useState<FormReminderTiming[]>([{ id: 'deadline-default', direction: 'at', amount: '0', unit: 'minutes' }]);
   const [formTeamCount, setFormTeamCount] = useState('');
   const [formTeamQuestionId, setFormTeamQuestionId] = useState('');
   const [formQuestions, setFormQuestions] = useState<FormQuestion[]>([]);
@@ -155,7 +173,7 @@ export default function Home() {
     const reminderResult = scheduleIds.length ? await supabase.from('reminders').select('id,schedule_id,channel_announcement,direct_message,offset_minutes,message_template,auto_generated,scheduled_for,status,created_at').in('schedule_id', scheduleIds).order('scheduled_for', { ascending: true }) : { data: [], error: null };
     if (reminderResult.error) setError('리마인더 정보를 불러오지 못했습니다: ' + reminderResult.error.message); else setReminders((reminderResult.data ?? []) as Reminder[]);
     const reminderIds = (reminderResult.data ?? []).map((item) => item.id);
-    const formResult = scheduleIds.length ? await supabase.from('form_trackings').select('id,schedule_id,form_url,google_form_id,form_title,response_sheet_id,name_column,email_column,email_auto_collected,submission_mode,team_count,team_question_id,team_question_title,last_synced_at').in('schedule_id', scheduleIds).order('created_at', { ascending: false }) : { data: [], error: null };
+    const formResult = scheduleIds.length ? await supabase.from('form_trackings').select('id,schedule_id,form_url,google_form_id,form_title,response_sheet_id,name_column,email_column,email_auto_collected,submission_mode,team_count,team_question_id,team_question_title,reminder_offsets_minutes,last_synced_at').in('schedule_id', scheduleIds).order('created_at', { ascending: false }) : { data: [], error: null };
     if (formResult.error) setError('Google Form 설정을 불러오지 못했습니다: ' + formResult.error.message); else setFormTrackings((formResult.data ?? []) as FormTracking[]);
     const formIds = (formResult.data ?? []).map((item) => item.id);
     const submissionResult = formIds.length ? await supabase.from('form_submissions').select('id,form_tracking_id,student_id,responder_name,responder_email,submitted_at,match_status,raw_response').in('form_tracking_id', formIds).order('submitted_at', { ascending: false }).limit(5000) : { data: [], error: null };
@@ -296,6 +314,7 @@ export default function Home() {
     setFormScheduleId(schedules.find((item) => item.category === 'survey' && !formTrackings.some((form) => form.schedule_id === item.id))?.id || '');
     setFormUrl('');
     setFormSubmissionMode('individual');
+    setFormReminderTimings([{ id: 'deadline-default', direction: 'at', amount: '0', unit: 'minutes' }]);
     setFormTeamCount('');
     setFormTeamQuestionId('');
     setFormQuestions([]);
@@ -308,6 +327,7 @@ export default function Home() {
     setFormScheduleId(form.schedule_id);
     setFormUrl(form.form_url);
     setFormSubmissionMode(form.submission_mode || 'individual');
+    setFormReminderTimings((form.reminder_offsets_minutes || [0]).map((offset, index) => reminderTimingFromOffset(offset, `existing-${index}`)));
     setFormTeamCount(form.team_count ? String(form.team_count) : '');
     setFormTeamQuestionId(form.team_question_id || '');
     setFormQuestions([]);
@@ -347,6 +367,13 @@ export default function Home() {
     if (!formScheduleId || !formUrl.trim()) { setError('연결할 일정과 Google Form 링크를 입력해 주세요.'); return; }
 
     const parsedTeamCount = formSubmissionMode === 'team' ? Number(formTeamCount) : null;
+    const reminderOffsets = formSubmissionMode === 'individual'
+      ? Array.from(new Set(formReminderTimings.map(reminderTimingOffsetMinutes).filter((offset): offset is number => offset !== null)))
+      : [];
+    if (formSubmissionMode === 'individual' && formReminderTimings.some((timing) => reminderTimingOffsetMinutes(timing) === null)) {
+      setError('각 리마인드의 간격을 1 이상의 숫자로 입력해 주세요.');
+      return;
+    }
     if (formSubmissionMode === 'team') {
       if (!Number.isInteger(parsedTeamCount) || !parsedTeamCount || parsedTeamCount < 1 || parsedTeamCount > 300) {
         setError('전체 조 수를 1개 이상 300개 이하의 숫자로 입력해 주세요.');
@@ -394,6 +421,7 @@ export default function Home() {
       team_count: formSubmissionMode === 'team' ? parsedTeamCount : null,
       team_question_id: formSubmissionMode === 'team' ? teamQuestion?.id || null : null,
       team_question_title: formSubmissionMode === 'team' ? teamQuestion?.title || null : null,
+      reminder_offsets_minutes: reminderOffsets,
     };
     const wasEditing = Boolean(editingFormId);
     const previousForm = editingFormId ? formTrackings.find((item) => item.id === editingFormId) : null;
@@ -414,45 +442,59 @@ export default function Home() {
       savedId = data.id;
     }
 
-    if (previousForm && previousForm.schedule_id !== formScheduleId) {
-      const { error: oldReminderError } = await supabase.from('reminders').update({ status: 'cancelled' })
-        .eq('schedule_id', previousForm.schedule_id).eq('status', 'pending').eq('auto_generated', false)
+    const linkedSchedule = schedules.find((item) => item.id === formScheduleId);
+    let reminderNotice = '';
+    const schedulesToClear = Array.from(new Set([previousForm?.schedule_id, formScheduleId].filter((id): id is string => Boolean(id))));
+    for (const scheduleId of schedulesToClear) {
+      const { error: cancelError } = await supabase.from('reminders').update({ status: 'cancelled' })
+        .eq('schedule_id', scheduleId).eq('status', 'pending').eq('auto_generated', false)
         .eq('direct_message', true).ilike('message_template', '%{폼URL}%');
-      if (oldReminderError) setNotice('폼은 수정했지만 이전 일정의 폼 DM 예약을 취소하지 못했어: ' + oldReminderError.message);
+      if (cancelError) reminderNotice += '기존 폼 DM 예약 취소 실패: ' + cancelError.message + ' ';
     }
 
-    const linkedSchedule = schedules.find((item) => item.id === formScheduleId);
     if (formSubmissionMode === 'team') {
-      if (linkedSchedule) {
-        const { error: cancelError } = await supabase.from('reminders').update({ status: 'cancelled' })
-          .eq('schedule_id', linkedSchedule.id).eq('status', 'pending').eq('auto_generated', false)
-          .eq('direct_message', true).ilike('message_template', '%{폼URL}%');
-        if (cancelError) setNotice('팀별 제출 설정은 저장했지만 기존 폼 DM 예약을 취소하지 못했어: ' + cancelError.message);
-      }
+      reminderNotice += '팀별 제출은 개인 DM을 예약하지 않아. ';
     } else if (linkedSchedule?.deadline_at) {
       const reminderMessage = [
         '안녕하세요, {이름}님!', '',
         '아직 제출이 확인되지 않아 안내드립니다.',
         '「{폼 제목}」 제출 마감은 {마감일}까지입니다.',
-        '아래 링크에서 제출 부탁드립니다.', '{폼URL}', '', '감사합니다.',
-      ].join('\n');
-      const { data: existingReminder } = await supabase.from('reminders').select('id')
-        .eq('schedule_id', linkedSchedule.id).eq('status', 'pending').eq('auto_generated', false).eq('direct_message', true)
-        .ilike('message_template', '%{폼URL}%').limit(1).maybeSingle();
-      if (existingReminder?.id) {
-        await supabase.from('reminders').update({ scheduled_for: linkedSchedule.deadline_at, message_template: reminderMessage, recipient_mode: 'individual_missing', submission_mode: 'individual' })
-          .eq('id', existingReminder.id);
+        '아래 링크에서 제출 부탁드립니다.', '{폼URL}', '',
+        '감사합니다.',
+      ].join('\\n');
+      const deadlineMs = new Date(linkedSchedule.deadline_at).getTime();
+      const nowMs = Date.now();
+      const rows = reminderOffsets.map((offsetMinutes) => ({
+        schedule_id: linkedSchedule.id,
+        offset_minutes: offsetMinutes,
+        message_template: reminderMessage,
+        auto_generated: false,
+        scheduled_for: new Date(deadlineMs - offsetMinutes * 60 * 1000).toISOString(),
+        channel_announcement: false,
+        direct_message: true,
+        recipient_mode: 'individual_missing',
+        submission_mode: 'individual',
+        status: 'pending',
+      }));
+      const futureRows = rows.filter((row) => new Date(row.scheduled_for).getTime() > nowMs);
+      const skippedPastCount = rows.length - futureRows.length;
+      if (futureRows.length > 0) {
+        const { error: reminderError } = await supabase.from('reminders').insert(futureRows);
+        if (reminderError) reminderNotice += '폼은 저장했지만 DM 예약을 만들지 못했어: ' + reminderError.message + ' ';
+        else reminderNotice += '미제출자 DM ' + futureRows.length + '회 예약 완료. ';
+      } else if (reminderOffsets.length === 0) {
+        reminderNotice += '미제출자 DM 발송 시점을 선택하지 않아 자동 DM은 예약하지 않았어. ';
       } else {
-        const { error: reminderError } = await supabase.from('reminders').insert({
-          schedule_id: linkedSchedule.id, offset_minutes: 0, message_template: reminderMessage,
-          auto_generated: false, scheduled_for: linkedSchedule.deadline_at,
-          channel_announcement: false, direct_message: true, recipient_mode: 'individual_missing', submission_mode: 'individual', status: 'pending',
-        });
-        if (reminderError) setNotice('폼은 저장했지만 마감 DM 예약은 만들지 못했어: ' + reminderError.message);
+        reminderNotice += '선택한 발송 시점이 모두 이미 지나서 DM을 예약하지 않았어. ';
       }
+      if (skippedPastCount > 0) reminderNotice += '이미 지난 발송 시점 ' + skippedPastCount + '건은 제외했어. ';
+    } else if (reminderOffsets.length > 0) {
+      reminderNotice += '일정의 마감 일시가 없어 DM 예약을 만들지 못했어. ';
+    } else {
+      reminderNotice += '미제출자 DM 발송 시점을 선택하지 않아 자동 DM은 예약하지 않았어. ';
     }
 
-    setShowFormSetup(false); setFormUrl(''); setEditingFormId(null);
+        setShowFormSetup(false); setFormUrl(''); setEditingFormId(null);
     const { data: syncData, error: syncError } = await supabase.functions.invoke('google-form-tracking', {
       body: { action: 'sync', form_tracking_id: savedId },
     });
@@ -461,13 +503,14 @@ export default function Home() {
       setError('폼 정보는 저장했지만 제출 현황 동기화에 실패했어: ' + (syncData?.error || syncError?.message || '알 수 없는 오류'));
     } else {
       const modeLabel = formSubmissionMode === 'team' ? '팀별 제출 설정 및 조별 현황 동기화 완료. ' : '개인별 제출 추적 설정 및 동기화 완료. ';
-      setNotice(modeLabel + (syncData?.message || '') + (wasEditing ? '' : '') + (notice ? ' ' + notice : ''));
+      setNotice([modeLabel, syncData?.message || '', reminderNotice].filter(Boolean).join(' '));
     }
     setFormQuestions([]);
     setFormQuestionsLoadedFor('');
     setFormTeamQuestionId('');
     setFormTeamCount('');
     setFormSubmissionMode('individual');
+    setFormReminderTimings([{ id: 'deadline-default', direction: 'at', amount: '0', unit: 'minutes' }]);
     setSaving(false);
   };
 
@@ -977,7 +1020,39 @@ export default function Home() {
                     <label>전체 조 수<input type="number" min="1" max="300" step="1" value={formTeamCount} onChange={(event) => setFormTeamCount(event.target.value)} placeholder="예: 6" required /></label>
                     <label>조/팀 구분 질문<select value={formTeamQuestionId} onChange={(event) => setFormTeamQuestionId(event.target.value)} required><option value="">Google Form 질문 선택</option>{formQuestions.map((question) => <option key={question.id} value={question.id}>{question.title} · {question.type}</option>)}</select></label>
                     <p className="form-help">응답 답변이 “1조”, “2조”, “3팀” 또는 숫자 “1”, “2”, “3” 형식이면 자동으로 인식해요. 예를 들어 전체 조 수를 6으로 입력하면 1조부터 6조까지 만들고, 한 명이라도 응답한 조는 제출 완료로 처리합니다. 숫자와 조/팀 표기를 일관되게 사용해 주세요.</p>
-                  </> : <p className="form-help">개인별 제출은 이름 또는 이메일 항목을 기준으로 수강생 명단과 대조해요. 폼 질문 제목에 “이름”이나 “이메일”을 포함해 주세요. Google 계정에서 이메일을 자동 수집하는 폼도 사용할 수 있어요.</p>}
+                  </> : <>
+                    <div className="notice-box form-reminder-settings">
+                      <strong>미제출자 Slack DM 리마인드</strong>
+                      <p>마감 시각을 기준으로 발송 시점을 여러 개 설정할 수 있어요. 각 시점마다 Google Form 응답을 다시 확인해 아직 제출하지 않은 수강생에게만 DM을 보내요. 제출을 완료한 수강생은 다음 리마인드 대상에서 자동 제외됩니다.</p>
+                      {formReminderTimings.map((timing, index) => (
+                        <div className="form-reminder-timing-row" key={timing.id}>
+                          <div className="form-two-col">
+                            <label>발송 시점
+                              <select value={timing.direction} onChange={(event) => setFormReminderTimings((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, direction: event.target.value as FormReminderTiming['direction'], amount: event.target.value === 'at' ? '0' : (item.amount === '0' ? '1' : item.amount) } : item))}>
+                                <option value="before">마감 전</option>
+                                <option value="at">마감 시각</option>
+                                <option value="after">마감 후</option>
+                              </select>
+                            </label>
+                            {timing.direction !== 'at' && <label>간격
+                              <div className="form-two-col">
+                                <input type="number" min="1" step="1" value={timing.amount} onChange={(event) => setFormReminderTimings((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, amount: event.target.value } : item))} placeholder="예: 3" />
+                                <select value={timing.unit} onChange={(event) => setFormReminderTimings((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, unit: event.target.value as FormReminderTiming['unit'] } : item))}>
+                                  <option value="minutes">분</option>
+                                  <option value="hours">시간</option>
+                                  <option value="days">일</option>
+                                </select>
+                              </div>
+                            </label>}
+                          </div>
+                          <button type="button" className="outline-button" onClick={() => setFormReminderTimings((current) => current.filter((_, itemIndex) => itemIndex !== index))}>이 발송 시점 삭제</button>
+                        </div>
+                      ))}
+                      <button type="button" className="outline-button" onClick={() => setFormReminderTimings((current) => [...current, { id: 'timing-' + Date.now(), direction: 'before', amount: '1', unit: 'hours' }])}>+ 발송 시점 추가</button>
+                      <p className="form-help">예: 마감 1일 전과 마감 1시간 전을 함께 설정할 수 있어요. 발송 시점을 모두 삭제하면 미제출자 DM이 발송되지 않습니다. 이미 지난 시점은 저장 시 예약에서 제외돼요.</p>
+                    </div>
+                    <p className="form-help">개인별 제출은 이름 또는 이메일 항목을 기준으로 수강생 명단과 대조해요. 폼 질문 제목에 “이름”이나 “이메일”을 포함해 주세요. Google 계정에서 이메일을 자동 수집하는 폼도 사용할 수 있어요.</p>
+                  </>}
                   <button className="primary-button full" type="submit" disabled={saving || !googleConnectedEmail || formQuestionsLoadedFor !== formUrl.trim()}>{saving ? '폼 저장 및 응답 동기화 중...' : (editingFormId ? '수정 내용 저장하고 현황 갱신하기' : '폼 연결하고 제출 현황 불러오기')}</button>
                 </form>
               </div>}</section>}
