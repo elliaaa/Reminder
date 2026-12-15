@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="640" viewBox="0 0 1200 640" role="img" aria-labelledby="title desc">
+<title id="title">Reminder service overview</title>
+<desc id="desc">Reminder dashboard illustration showing tracks, schedules, Google Form submissions and Slack reminders.</desc>
+<defs>
+  <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f3f6ff"/><stop offset="1" stop-color="#e8f4f2"/></linearGradient>
+  <linearGradient id="brand" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5968d9"/><stop offset="1" stop-color="#3c9c91"/></linearGradient>
+  <filter id="shadow" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="12" stdDeviation="16" flood-color="#27345b" flood-opacity=".10"/></filter>
+</defs>
+<rect width="1200" height="640" rx="30" fill="url(#bg)"/>
+<circle cx="1050" cy="80" r="170" fill="#fff" opacity=".42"/><circle cx="100" cy="570" r="180" fill="#fff" opacity=".45"/>
+<g font-family="Inter,Arial,sans-serif">
+  <text x="72" y="88" font-size="18" font-weight="700" letter-spacing="3" fill="#5867c9">EDUCATION OPS · WORKFLOW</text>
+  <text x="72" y="150" font-size="54" font-weight="800" fill="#18233d">Less chasing.</text>
+  <text x="72" y="210" font-size="54" font-weight="800" fill="#18233d">More <tspan fill="#5366ce">managing.</tspan></text>
+  <text x="74" y="258" font-size="20" fill="#65718a">일정부터 제출 확인, Slack 안내까지 한곳에서</text>
+  <g filter="url(#shadow)">
+    <rect x="72" y="315" width="1056" height="270" rx="22" fill="#fff"/>
+    <rect x="72" y="315" width="220" height="270" rx="22" fill="#202b49"/>
+    <rect x="270" y="315" width="22" height="270" fill="#202b49"/>
+  </g>
+  <circle cx="112" cy="358" r="16" fill="url(#brand)"/><path d="M105 358h14M112 351v14" stroke="#fff" stroke-width="2.5" stroke-linecap="round"/>
+  <text x="140" y="365" font-size="20" font-weight="700" fill="#fff">Reminder</text>
+  <rect x="94" y="398" width="174" height="38" rx="10" fill="#39466b"/><text x="112" y="423" font-size="14" fill="#fff">▦  대시보드</text>
+  <text x="112" y="470" font-size="14" fill="#bdc6dd">▣  트랙 관리</text><text x="112" y="510" font-size="14" fill="#bdc6dd">◷  일정 관리</text><text x="112" y="550" font-size="14" fill="#bdc6dd">✓  제출 현황</text>
+  <text x="326" y="356" font-size="14" font-weight="700" fill="#8a94a9" letter-spacing="1.5">OVERVIEW</text>
+  <text x="326" y="389" font-size="24" font-weight="750" fill="#202b49">운영 현황</text>
+  <g>
+    <rect x="326" y="411" width="178" height="78" rx="13" fill="#f4f6ff"/><text x="344" y="439" font-size="13" fill="#7c87a1">운영 트랙</text><text x="344" y="471" font-size="28" font-weight="800" fill="#5366ce">04</text>
+    <rect x="520" y="411" width="178" height="78" rx="13" fill="#f1f8f6"/><text x="538" y="439" font-size="13" fill="#7c87a1">등록 교육생</text><text x="538" y="471" font-size="28" font-weight="800" fill="#399486">128</text>
+    <rect x="714" y="411" width="178" height="78" rx="13" fill="#fff7ed"/><text x="732" y="439" font-size="13" fill="#7c87a1">예정 일정</text><text x="732" y="471" font-size="28" font-weight="800" fill="#d18b3f">12</text>
+    <rect x="908" y="411" width="190" height="78" rx="13" fill="#f7f3ff"/><text x="926" y="439" font-size="13" fill="#7c87a1">폼 제출 확인</text><text x="926" y="471" font-size="28" font-weight="800" fill="#8062c8">진행 중</text>
+  </g>
+  <rect x="326" y="508" width="772" height="52" rx="11" fill="#f8f9fc"/>
+  <circle cx="352" cy="534" r="9" fill="#3d9b8d"/><text x="372" y="540" font-size="15" font-weight="650" fill="#35415c">Google Form 응답 확인</text>
+  <path d="M594 534h45" stroke="#aab3c7" stroke-width="2" stroke-linecap="round"/><path d="m632 528 8 6-8 6" fill="none" stroke="#aab3c7" stroke-width="2"/>
+  <circle cx="666" cy="534" r="9" fill="#5968d9"/><text x="686" y="540" font-size="15" font-weight="650" fill="#35415c">미제출자 선별</text>
+  <path d="M838 534h36" stroke="#aab3c7" stroke-width="2" stroke-linecap="round"/><path d="m867 528 8 6-8 6" fill="none" stroke="#aab3c7" stroke-width="2"/>
+  <circle cx="901" cy="534" r="9" fill="#d18b3f"/><text x="921" y="540" font-size="15" font-weight="650" fill="#35415c">Slack 안내</text>
+</g></svg>
